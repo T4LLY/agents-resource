@@ -1,0 +1,117 @@
+# Retrieval and Ranking Specification
+
+## Purpose
+
+Define single-Resource literal search, scoped ranked query, single-Resource section query, and scope-free similarity lookup for accessible Resources.
+
+## Requirements
+
+### Requirement: Keep search as single-Resource location discovery
+
+`search` SHALL require a Resource `id` and non-empty literal query text. It MAY accept `version`; without it, search SHALL use the current version.
+
+`search` SHALL remain distinct from ranked `query`: it identifies literal/structural locations inside one authorized Resource rather than discovering related Resources across a scope.
+
+#### Scenario: Search one known Resource
+- **WHEN** an Agent knows Resource R and searches R for `timeout`
+- **THEN** only R is searched
+- **AND** no other Resource in the Agent's scopes is considered
+
+### Requirement: Search Markdown by case-insensitive literal substring
+
+For Markdown, `search` SHALL use case-insensitive literal substring matching.
+
+Each hit SHALL expose:
+
+- zero-based Unicode character `offset`,
+- one-based source `line`,
+- zero-based section `index` when the matching location belongs to an extracted section.
+
+Section paths SHALL NOT be used as the public section reference in search hits.
+
+Search-window pagination MAY use a zero-based hit `offset` as in ResourceBank; the exact public Tool argument names and result-window limit remain TBD.
+
+#### Scenario: Literal match occurs inside section 3
+- **WHEN** Markdown search finds a literal match whose source range belongs to section index 3
+- **THEN** the hit reports `section: 3`
+
+### Requirement: Search JSON structurally
+
+For JSON versions, `search` SHALL parse the exact stored JSON source and match JSON keys and scalar values case-insensitively by literal substring.
+
+Each JSON hit SHALL identify the narrow containing JSON value by a stable jq-compatible structural `path`. Formatting-dependent line and character offsets SHALL NOT be the public identity of a JSON hit.
+
+The path SHALL be accepted by JSON `get(path=...)` so an Agent can perform `search` followed by `get` without requiring a shell pipeline or jq process.
+
+Whether JSON hits expose token counts exactly as ResourceBank does remains part of the retained ResourceBank behavior unless changed by a later spec review.
+
+#### Scenario: JSON search finds a nested key
+- **WHEN** a JSON search hit resolves to a nested value
+- **THEN** the result returns a jq-compatible structural path
+- **AND** a subsequent `get` can use that path directly
+
+### Requirement: Require an explicit scope for cross-Resource query
+
+Cross-Resource `query` SHALL require a non-empty query and exactly one scope selector: `self`, `parent`, or `child`.
+
+For `child`, `child_id` SHALL be required and SHALL identify one direct child. There SHALL be no `all` query scope.
+
+Only current Resource versions in the selected authorized scope SHALL be eligible.
+
+Query hits SHALL NOT repeat scope or child identity because the input already determines the search space.
+
+#### Scenario: Query one child edge
+- **WHEN** Agent B queries scope `child` with direct child C
+- **THEN** only current versions in edge B-C are eligible
+- **AND** result hits do not repeat scope `child` or C's Session id
+
+### Requirement: Rank cross-Resource query with lexical and semantic retrieval
+
+Scoped cross-Resource `query` SHALL combine lexical retrieval and semantic retrieval using Reciprocal Rank Fusion or an equivalent implementation that preserves the agreed lexical-plus-semantic behavior.
+
+Internal search fragments MAY contribute to ranking but SHALL NOT be exposed as public identities.
+
+The final scoped query result SHALL contain each Resource id at most once. If the winning candidate belongs to a Markdown section, the result SHALL expose that section by zero-based section index rather than heading path.
+
+Each hit SHALL expose the Resource id and current version. Other compact metadata such as MIME and token count MAY follow the ResourceBank query shape; the final minimal response schema is TBD.
+
+#### Scenario: Multiple fragments of one section rank highly
+- **WHEN** several semantic fragments from one Markdown section match the query
+- **THEN** they collapse into one section candidate for ranking
+- **AND** the final output contains the Resource at most once
+
+### Requirement: Allow query to rank sections of one Markdown Resource
+
+`query` SHALL also support a single-Resource form in which `id` is supplied instead of `scope`.
+
+`id` and `scope` SHALL be mutually exclusive. In this form, the current version of that authorized Markdown Resource SHALL be the complete search space, and ranked retrieval SHALL return matching section candidates rather than Resource candidates.
+
+Each hit SHALL use the zero-based section index as its public reference. Because JSON versions have no sections, single-Resource section query on JSON SHALL fail rather than inventing sections.
+
+#### Scenario: Query one large Markdown Resource
+- **WHEN** `query` is given Markdown Resource R and asks for `authorization design`
+- **THEN** the result contains ranked section indexes from R
+- **AND** another Resource is not searched
+
+### Requirement: Find semantically similar accessible Resources without a scope argument
+
+`like` SHALL require a seed Resource `id` and MAY accept a Markdown seed `section` index.
+
+`like` SHALL NOT expose a scope argument. It SHALL automatically search current versions across all Resource spaces that the calling Agent is authorized to access: its `self` space, its direct parent edge when present, and each direct child edge.
+
+Authorization SHALL still apply; inaccessible sibling, ancestor-beyond-parent, descendant-beyond-child, or unrelated Resources SHALL not become eligible merely because `like` has no scope argument.
+
+With `section`, only that Markdown section SHALL be the semantic seed. JSON SHALL support Resource-level seed use only because JSON has no sections.
+
+The seed Resource itself SHALL be excluded from returned Resource candidates. Result section references SHALL use zero-based section indexes, not heading paths. Result hits SHALL NOT expose the scope in which a match was found.
+
+#### Scenario: Similar Resource exists on an authorized child edge
+- **WHEN** Agent B calls `like` for one of its self Resources
+- **AND** a semantically similar Resource exists on direct child edge B-C
+- **THEN** that Resource may be returned
+- **AND** the hit does not include scope metadata
+
+#### Scenario: Similar Resource exists only on a sibling edge
+- **WHEN** Agent B calls `like`
+- **AND** a similar Resource exists only on sibling edge A-C
+- **THEN** that sibling Resource is not eligible

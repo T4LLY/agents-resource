@@ -1,0 +1,24 @@
+schema: spec-driven
+
+context: |
+  Project: OpenCode parent/child private Resource system; public project/package name is not decided yet.
+  OpenCode sessionID is the Agent identity and parentID defines the direct parent/child topology.
+  Resource visibility is local to self or one direct parent/child edge. There is no all-scope query.
+  Resources contain UTF-8 text and are classified automatically as JSON object/array or Markdown.
+  Resource ids are stable logical identities whose contents advance through immutable numbered versions.
+  Markdown versions have persisted heading-derived sections. JSON versions do not have sections.
+  OpenCode tools are the primary public surface. Core behavior must not depend on OpenCode-specific APIs.
+
+rules:
+  specs:
+    - Describe only behavior and architecture already agreed in design discussion.
+    - Every requirement must include at least one concrete WHEN/THEN scenario.
+    - Do not invent a public all scope, scope-copy operation, lineage/provenance system, or encryption requirement for v1.
+    - Keep section indexes as the canonical public section reference; section paths are descriptive metadata only.
+    - Keep single-Resource search distinct from ranked query discovery.
+    - Mark unresolved details explicitly instead of choosing them implicitly.
+  design:
+    - Authorize the caller before Resource retrieval or indexing work exposes content.
+    - Keep OpenCode integration behind an adapter boundary.
+    - Keep Resource/version persistence, Markdown parsing, search fragments, and retrieval/ranking as separate responsibilities.
+    - Treat stored Resource versions as immutable.
