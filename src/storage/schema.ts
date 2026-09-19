@@ -41,13 +41,22 @@ CREATE TABLE IF NOT EXISTS resource_id_allocations (
   resource_id TEXT PRIMARY KEY,
   prefix TEXT NOT NULL,
   ordinal INTEGER NOT NULL CHECK (ordinal >= 0),
-  tag_1 TEXT NOT NULL,
-  tag_2 TEXT NOT NULL,
-  tag_3 TEXT NOT NULL,
+  tag_1 TEXT,
+  tag_2 TEXT,
+  tag_3 TEXT,
   UNIQUE (prefix, ordinal),
-  CHECK (lower(tag_1) <> lower(tag_2)),
-  CHECK (lower(tag_1) <> lower(tag_3)),
-  CHECK (lower(tag_2) <> lower(tag_3))
+  CHECK (
+    (tag_1 IS NULL AND tag_2 IS NULL AND tag_3 IS NULL)
+    OR
+    (
+      tag_1 IS NOT NULL
+      AND tag_2 IS NOT NULL
+      AND tag_3 IS NOT NULL
+      AND lower(tag_1) <> lower(tag_2)
+      AND lower(tag_1) <> lower(tag_3)
+      AND lower(tag_2) <> lower(tag_3)
+    )
+  )
 );
 
 CREATE TABLE IF NOT EXISTS resources (
