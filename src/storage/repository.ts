@@ -335,3 +335,121 @@ export function getResourceSectionRecord(
     .get(resourceID, version, index) as SectionRow | null
   return row === null ? undefined : sectionRecord(row)
 }
+
+export interface NewIndexUnitRecord {
+  readonly unitKey: string
+  readonly spaceID: number
+  readonly resourceID: string
+  readonly version: number
+  readonly unitKind: "resource" | "section" | "fragment" | "json"
+  readonly sectionIndex?: number
+  readonly unitIndex: number
+  readonly contentHash: string
+  readonly tokens: number
+}
+
+export interface IndexUnitRecord extends NewIndexUnitRecord {
+  readonly id: number
+}
+
+interface IndexUnitRow {
+  readonly id: number
+  readonly unit_key: string
+  readonly space_id: number
+  readonly resource_id: string
+  readonly version: number
+  readonly unit_kind: "resource" | "section" | "fragment" | "json"
+  readonly section_index: number | null
+  readonly unit_index: number
+  readonly content_hash: string
+  readonly tokens: number
+}
+
+function indexUnitRecord(row: IndexUnitRow): IndexUnitRecord {
+  return Object.freeze({
+    id: validatePositiveInteger(row.id, "index unit id"),
+    unitKey: row.unit_key,
+    spaceID: validatePositiveInteger(row.space_id, "space_id"),
+    resourceID: row.resource_id,
+    version: validatePositiveInteger(row.version, "version"),
+    unitKind: row.unit_kind,
+    ...(row.section_index === null
+      ? {}
+      : { sectionIndex: validateNonNegativeInteger(row.section_index, "section_index") }),
+    unitIndex: validateNonNegativeInteger(row.unit_index, "unit_index"),
+    contentHash: row.content_hash,
+    tokens: validateNonNegativeInteger(row.tokens, "tokens"),
+  })
+}
+
+export function getResourceSpaceID(
+  database: Database,
+  resourceID: string,
+): number | undefined {
+  const row = database
+    .query("SELECT space_id FROM resources WHERE id = ?")
+    .get(resourceID) as { readonly space_id: number } | null
+  return row === null ? undefined : validatePositiveInteger(row.space_id, "space_id")
+}
+
+export function insertIndexUnitRecord(
+  database: Database,
+  record: NewIndexUnitRecord,
+): number {
+  validatePositiveInteger(record.spaceID, "spaceID")
+  validatePositiveInteger(record.version, "version")
+  validateNonNegativeInteger(record.unitIndex, "unitIndex")
+  validateNonNegativeInteger(record.tokens, "tokens")
+  if (record.sectionIndex !== undefined) {
+    validateNonNegativeInteger(record.sectionIndex, "sectionIndex")
+  }
+  if (record.unitKey.length === 0) throw new TypeError("unitKey must not be empty")
+  if (record.contentHash.length === 0) throw new TypeError("contentHash must not be empty")
+
+  const row = database
+    .query(
+      `INSERT INTO index_units(
+        unit_key, space_id, resource_id, version, unit_kind,
+        section_index, unit_index, content_hash, tokens
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+      RETURNING id`,
+    )
+    .get(
+      record.unitKey,
+      record.spaceID,
+      record.resourceID,
+      record.version,
+      record.unitKind,
+      record.sectionIndex ?? null,
+      record.unitIndex,
+      record.contentHash,
+      record.tokens,
+    ) as { readonly id: number } | null
+  if (row === null) throw new Error("Failed to insert Resource index unit")
+  return validatePositiveInteger(row.id, "index unit id")
+}
+
+export function listIndexUnitRecords(
+  database: Database,
+  resourceID: string,
+): readonly IndexUnitRecord[] {
+  const rows = database
+    .query(
+      `SELECT
+        id, unit_key, space_id, resource_id, version, unit_kind,
+        section_index, unit_index, content_hash, tokens
+       FROM index_units
+       WHERE resource_id = ?
+       ORDER BY id`,
+    )
+    .all(resourceID) as readonly IndexUnitRow[]
+  return Object.freeze(rows.map(indexUnitRecord))
+}
+
+/** Delete only durable index-unit metadata; FTS/vec membership must be removed first. */
+export function deleteIndexUnitRecordsForResource(
+  database: Database,
+  resourceID: string,
+): void {
+  database.query("DELETE FROM index_units WHERE resource_id = ?").run(resourceID)
+}
