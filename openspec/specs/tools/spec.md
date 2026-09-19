@@ -6,6 +6,19 @@ Define the public OpenCode Resource tool surface for storing, versioning, retrie
 
 ## Requirements
 
+### Requirement: Use JSON for structured results and raw text for content results
+
+Structured public Tool results SHALL be JSON. `store`, `apply`, `info`, `sections`, `search`, `query`, and `like` SHALL use JSON results.
+
+Content-returning operations SHALL return their content directly without a JSON content wrapper. `get`, `slice`, and `lines` SHALL return raw Resource text, and `diff` SHALL return raw unified-diff text.
+
+MIME SHALL be exposed by `info` only and SHALL NOT be repeated in `search`, `query`, or `like` results.
+
+#### Scenario: Agent reads a Markdown section
+- **WHEN** `get` reads one Markdown section
+- **THEN** the Tool result is the exact section text
+- **AND** the text is not JSON-escaped inside a `content` field
+
 ### Requirement: Store a new Resource from content or a file
 
 `store` SHALL require one scope selector: `self`, `parent`, or `child`.
@@ -19,7 +32,7 @@ When scope is `child`, `child_id` SHALL be required and SHALL identify a direct 
 
 There SHALL be no explicit format argument; Resource classification SHALL follow the Resource specification.
 
-A successful store SHALL create version `1`. The exact complete success response beyond returning the Resource id and created version is TBD.
+A successful store SHALL create version `1` and return JSON containing the new Resource `id` and `version`.
 
 #### Scenario: Agent stores a Markdown file for its parent edge
 - **WHEN** `store` receives scope `parent` and one readable UTF-8 file
@@ -37,9 +50,11 @@ A successful store SHALL create version `1`. The exact complete success response
 
 If the diff cannot be applied to the current source text, the operation SHALL fail without storing a new version.
 
-After a successful patch, the complete resulting text SHALL be reclassified as JSON object/array or Markdown. If it is classified as JSON, it SHALL be valid JSON object/array. Markdown sections and search-index inputs SHALL be regenerated for the new version as applicable.
+After a successful patch, the complete resulting text SHALL be reclassified as JSON object/array or Markdown. If it is classified as JSON, it SHALL be valid JSON object/array. Markdown sections and search-index inputs SHALL be generated for the new version as applicable.
 
-The accepted unified-diff header/hunk tolerance beyond standard unified diff is TBD.
+`apply` SHALL accept standard unified-diff hunks. `---` and `+++` file-header lines SHALL be optional. When present, their path strings SHALL NOT select or redirect the Resource target; the explicit Resource `id` remains authoritative. Every hunk SHALL apply cleanly to the current version or the entire operation SHALL fail. Partial application SHALL NOT be persisted.
+
+A successful apply SHALL return JSON containing the Resource `id` and newly created `version`.
 
 #### Scenario: Current version changed before a stale diff is applied
 - **WHEN** a diff was prepared against content that no longer matches the current version
@@ -64,7 +79,7 @@ Without `version`, `get` SHALL read the current version. With `version`, it SHAL
 
 For Markdown, `section` MAY select a zero-based section index. For JSON, `path` MAY select the structural path returned by JSON `search`. `section` and `path` SHALL be mutually exclusive.
 
-A successful response SHALL identify the actual version that was read. The exact tool response envelope for full bodies, section bodies, and JSON structural values is TBD.
+A successful `get` SHALL return the selected content directly as raw text rather than wrapping it with Resource metadata. Callers that need version or MIME metadata SHALL use `info`.
 
 #### Scenario: Read a historical Markdown section
 - **WHEN** `get` receives Resource R, `version=2`, and `section=4`
@@ -86,7 +101,7 @@ The result SHALL expose at least:
 - stored `tokens`,
 - logical `lines`.
 
-Complete section listing belongs to `sections`; whether `info` also includes a compact section summary is TBD.
+`info` SHALL NOT expose section listing or `section_count`; Section metadata belongs to `sections`.
 
 #### Scenario: Inspect current version
 - **WHEN** `info` is called without `version`
@@ -96,9 +111,9 @@ Complete section listing belongs to `sections`; whether `info` also includes a c
 
 `sections` SHALL require a Resource `id` and MAY accept `version`.
 
-Without `version`, it SHALL list sections of the current version. Each Markdown section result SHALL include at least `index`, descriptive `path`, `tokens`, and `lines` in source order.
+Without `version`, it SHALL list sections of the current version. The JSON result SHALL expose `section_count` and the section list. Each Markdown section result SHALL include at least `index`, descriptive `path`, `tokens`, and `lines` in source order.
 
-For JSON versions, `sections` SHALL return an empty section list rather than inventing structural sections.
+For JSON versions, `sections` SHALL report `section_count: 0` and an empty section list rather than inventing structural sections.
 
 #### Scenario: List Markdown sections
 - **WHEN** a Markdown version contains three extracted sections
@@ -108,7 +123,7 @@ For JSON versions, `sections` SHALL return an empty section list rather than inv
 
 `slice` SHALL require Resource `id`, non-negative zero-based Unicode character `offset`, and positive character `limit`, and MAY accept `version`.
 
-Without `version`, it SHALL read the current version. Returned content SHALL not split a UTF-8 character. The response MAY indicate EOF when the returned content reaches the version end.
+Without `version`, it SHALL read the current version. Returned raw content SHALL not split a UTF-8 character. No JSON response envelope is required to report EOF.
 
 #### Scenario: Slice multibyte text
 - **WHEN** the source contains multibyte Unicode characters
@@ -124,3 +139,12 @@ Without `version`, it SHALL read the current version. Returned content SHALL pre
 #### Scenario: Read from logical line offset 20
 - **WHEN** `lines` is called with `offset=20`
 - **THEN** reading begins from the twenty-first logical line
+
+
+### Requirement: Omit public deletion in v1
+
+The v1 public Tool surface SHALL NOT expose deletion of a Resource or deletion of an individual Resource version. Immutable historical versions SHALL remain addressable while the Resource exists.
+
+#### Scenario: Caller looks for a delete operation
+- **WHEN** the v1 Tool surface is enumerated
+- **THEN** no Resource or version `delete` operation is exposed

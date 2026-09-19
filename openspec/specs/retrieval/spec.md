@@ -29,7 +29,7 @@ Each hit SHALL expose:
 
 Section paths SHALL NOT be used as the public section reference in search hits.
 
-Search-window pagination MAY use a zero-based hit `offset` as in ResourceBank; the exact public Tool argument names and result-window limit remain TBD.
+`search` SHALL return at most 10 hits. The v1 public Tool SHALL NOT expose a caller-selected result limit or search-hit pagination argument.
 
 #### Scenario: Literal match occurs inside section 3
 - **WHEN** Markdown search finds a literal match whose source range belongs to section index 3
@@ -43,7 +43,7 @@ Each JSON hit SHALL identify the narrow containing JSON value by a stable jq-com
 
 The path SHALL be accepted by JSON `get(path=...)` so an Agent can perform `search` followed by `get` without requiring a shell pipeline or jq process.
 
-Whether JSON hits expose token counts exactly as ResourceBank does remains part of the retained ResourceBank behavior unless changed by a later spec review.
+Each JSON hit SHALL also expose `tokens` for the JSON value addressed by the returned path, using the serialized JSON value as the token-count input rather than the original surrounding source formatting.
 
 #### Scenario: JSON search finds a nested key
 - **WHEN** a JSON search hit resolves to a nested value
@@ -67,13 +67,13 @@ Query hits SHALL NOT repeat scope or child identity because the input already de
 
 ### Requirement: Rank cross-Resource query with lexical and semantic retrieval
 
-Scoped cross-Resource `query` SHALL combine lexical retrieval and semantic retrieval using Reciprocal Rank Fusion or an equivalent implementation that preserves the agreed lexical-plus-semantic behavior.
+For Markdown candidates, scoped cross-Resource `query` SHALL combine lexical retrieval and semantic retrieval using Reciprocal Rank Fusion or an equivalent implementation that preserves the agreed lexical-plus-semantic behavior. JSON candidates SHALL participate through lexical retrieval only in v1.
 
-Internal search fragments MAY contribute to ranking but SHALL NOT be exposed as public identities.
+Internal Markdown search fragments MAY contribute to ranking but SHALL NOT be exposed as public identities.
 
 The final scoped query result SHALL contain each Resource id at most once. If the winning candidate belongs to a Markdown section, the result SHALL expose that section by zero-based section index rather than heading path.
 
-Each hit SHALL expose the Resource id and current version. Other compact metadata such as MIME and token count MAY follow the ResourceBank query shape; the final minimal response schema is TBD.
+Each hit SHALL expose the Resource id, current version, and `tokens`. When a hit identifies a Markdown section, `tokens` SHALL describe that section; otherwise `tokens` SHALL describe the whole current Resource retrieval unit. Query hits SHALL NOT expose MIME; MIME belongs to `info`. Whether a ranked query score is part of the public hit schema remains unspecified.
 
 #### Scenario: Multiple fragments of one section rank highly
 - **WHEN** several semantic fragments from one Markdown section match the query
@@ -86,7 +86,7 @@ Each hit SHALL expose the Resource id and current version. Other compact metadat
 
 `id` and `scope` SHALL be mutually exclusive. In this form, the current version of that authorized Markdown Resource SHALL be the complete search space, and ranked retrieval SHALL return matching section candidates rather than Resource candidates.
 
-Each hit SHALL use the zero-based section index as its public reference. Because JSON versions have no sections, single-Resource section query on JSON SHALL fail rather than inventing sections.
+Each hit SHALL use the zero-based section index as its public reference and SHALL expose that section's `tokens`. Because JSON versions have no sections, single-Resource section query on JSON SHALL fail rather than inventing sections. Query hits SHALL NOT expose MIME.
 
 #### Scenario: Query one large Markdown Resource
 - **WHEN** `query` is given Markdown Resource R and asks for `authorization design`
@@ -95,15 +95,15 @@ Each hit SHALL use the zero-based section index as its public reference. Because
 
 ### Requirement: Find semantically similar accessible Resources without a scope argument
 
-`like` SHALL require a seed Resource `id` and MAY accept a Markdown seed `section` index.
+`like` SHALL require a Markdown seed Resource `id` and MAY accept a Markdown seed `section` index.
 
-`like` SHALL NOT expose a scope argument. It SHALL automatically search current versions across all Resource spaces that the calling Agent is authorized to access: its `self` space, its direct parent edge when present, and each direct child edge.
+`like` SHALL NOT expose a scope argument. It SHALL automatically search current Markdown versions across all Resource spaces that the calling Agent is authorized to access: its `self` space, its direct parent edge when present, and each direct child edge.
 
 Authorization SHALL still apply; inaccessible sibling, ancestor-beyond-parent, descendant-beyond-child, or unrelated Resources SHALL not become eligible merely because `like` has no scope argument.
 
-With `section`, only that Markdown section SHALL be the semantic seed. JSON SHALL support Resource-level seed use only because JSON has no sections.
+With `section`, only that Markdown section SHALL be the semantic seed. JSON SHALL NOT be accepted as a `like` seed and JSON Resources SHALL NOT be returned as `like` candidates in v1.
 
-The seed Resource itself SHALL be excluded from returned Resource candidates. Result section references SHALL use zero-based section indexes, not heading paths. Result hits SHALL NOT expose the scope in which a match was found.
+The seed Resource itself SHALL be excluded from returned Resource candidates. Result section references SHALL use zero-based section indexes, not heading paths. Every hit SHALL expose a similarity score. Result hits SHALL NOT expose MIME or the scope in which a match was found.
 
 #### Scenario: Similar Resource exists on an authorized child edge
 - **WHEN** Agent B calls `like` for one of its self Resources
@@ -115,3 +115,13 @@ The seed Resource itself SHALL be excluded from returned Resource candidates. Re
 - **WHEN** Agent B calls `like`
 - **AND** a similar Resource exists only on sibling edge A-C
 - **THEN** that sibling Resource is not eligible
+
+
+#### Scenario: JSON is used as a like seed
+- **WHEN** `like` is called with a Resource whose current version is JSON
+- **THEN** the operation fails because JSON is outside the v1 semantic `like` domain
+
+#### Scenario: Similarity result is returned
+- **WHEN** `like` returns an eligible Markdown Resource
+- **THEN** the hit includes its semantic similarity score
+- **AND** does not include MIME or scope metadata

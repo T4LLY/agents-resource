@@ -199,12 +199,15 @@ Markdown section extraction SHALL run when a version is created and the resultin
 
 Normal `get`, `sections`, `slice`, `lines`, `search`, and `query` operations SHALL NOT reparse the version solely to reconstruct section metadata.
 
-If parser behavior changes, explicit rebuild/reindex behavior MAY be added separately; its public contract is not yet specified.
+Parser behavior is creation-time behavior for a version. If parser code changes later, existing versions SHALL NOT be reparsed or rebuilt to adopt the new parser behavior. New versions SHALL use the parser behavior current when that version is created.
+
+The initial public contract SHALL NOT provide a parser rebuild or reparse operation for existing versions.
 
 #### Scenario: Old version is read after parser code changes
 - **WHEN** a stored version already has persisted section metadata
-- **THEN** normal retrieval uses that stored metadata
-- **AND** does not silently replace it during the read
+- **AND** the parser implementation has changed since that version was created
+- **THEN** retrieval continues to use the stored metadata
+- **AND** the old version is not reparsed or rebuilt
 
 ### Requirement: Keep search fragments separate from sections
 
@@ -212,7 +215,12 @@ Search fragments SHALL be internal indexing units and SHALL NOT be the same iden
 
 One Markdown section MAY yield multiple search fragments. Markdown fragments SHALL NOT cross section boundaries.
 
-JSON fragmenting and JSON semantic-query behavior remain TBD.
+JSON versions SHALL NOT be split into semantic fragments in v1. JSON MAY participate in scoped `query` through lexical retrieval only; semantic ranking for JSON SHALL NOT be introduced implicitly by serializing or normalizing JSON into an embedding representation.
+
+#### Scenario: JSON participates in scoped query
+- **WHEN** a current JSON Resource is eligible for a scoped `query`
+- **THEN** it may be discovered through lexical retrieval
+- **AND** no JSON semantic fragment is created for that query
 
 #### Scenario: One section exceeds the fragment target
 - **WHEN** a Markdown section must be split for semantic indexing
