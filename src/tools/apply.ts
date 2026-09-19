@@ -1,1 +1,125 @@
-export {}
+import { readFile } from "node:fs/promises"
+
+import type { Database } from "bun:sqlite"
+import { applyPatch } from "diff"
+
+import type { TokenCounter } from "../resource/model.js"
+import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
+import {
+  prepareResourceVersionContent,
+  readAuthorizedResourceVersion,
+  replaceResourceVersionIndex,
+  toPersistedUtcTimestamp,
+} from "../resource/version.js"
+import type { MarkdownFragmenter } from "../search/fragment.js"
+import { withImmediateTransaction } from "../storage/database.js"
+import {
+  getResourceRecord,
+  insertResourceSectionRecords,
+  insertResourceVersionRecord,
+  updateResourceCurrentVersion,
+} from "../storage/repository.js"
+
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true })
+
+export interface ApplyResourceInput {
+  readonly id: string
+  readonly diff?: string
+  readonly file?: string
+}
+
+export interface ApplyResourceDependencies {
+  readonly countTokens: TokenCounter
+  readonly model: Model2VecModel
+  readonly fragmenter?: MarkdownFragmenter
+  readonly now?: () => Date
+}
+
+export interface ApplyResourceResult {
+  readonly id: string
+  readonly version: number
+}
+
+async function readUtf8File(path: string): Promise<string> {
+  if (path.trim().length === 0) throw new TypeError("file must be a non-empty path")
+  const bytes = await readFile(path)
+  try {
+    return UTF8_DECODER.decode(bytes)
+  } catch (error) {
+    throw new TypeError("Diff file must contain valid UTF-8 text", { cause: error })
+  }
+}
+
+async function resolveDiff(input: ApplyResourceInput): Promise<string> {
+  const hasDiff = input.diff !== undefined
+  const hasFile = input.file !== undefined
+  if (hasDiff === hasFile) {
+    throw new TypeError("apply requires exactly one of diff or file")
+  }
+  return hasDiff ? input.diff! : readUtf8File(input.file!)
+}
+
+/** Apply a unified diff to only the current Version and append one immutable Version. */
+export async function applyResourceDiff(
+  database: Database,
+  callerSessionID: string,
+  input: ApplyResourceInput,
+  dependencies: ApplyResourceDependencies,
+): Promise<ApplyResourceResult> {
+  const selected = readAuthorizedResourceVersion(database, callerSessionID, input.id)
+  const patch = await resolveDiff(input)
+  const patched = applyPatch(selected.version.body, patch)
+  if (patched === false) {
+    throw new Error("Unified diff does not apply cleanly to the current Resource version")
+  }
+
+  const prepared = prepareResourceVersionContent(patched, dependencies.countTokens)
+  const nextVersion = selected.version.version + 1
+  const versionCreatedAt = toPersistedUtcTimestamp(dependencies.now?.() ?? new Date())
+
+  return withImmediateTransaction(database, () => {
+    const current = getResourceRecord(database, selected.resource.id)
+    if (current === undefined) throw new Error("Resource disappeared before apply committed")
+    if (current.currentVersion !== selected.version.version) {
+      throw new Error("Resource current version changed before apply committed")
+    }
+
+    insertResourceVersionRecord(database, {
+      resourceID: selected.resource.id,
+      version: nextVersion,
+      body: prepared.body,
+      mime: prepared.mime,
+      versionCreatedAt,
+      tokens: prepared.tokens,
+      lines: prepared.lines,
+    })
+    const sections = prepared.sections.map((section) =>
+      Object.freeze({ resourceID: selected.resource.id, version: nextVersion, ...section }),
+    )
+    insertResourceSectionRecords(database, sections)
+    updateResourceCurrentVersion(
+      database,
+      selected.resource.id,
+      selected.version.version,
+      nextVersion,
+    )
+    replaceResourceVersionIndex(
+      database,
+      selected.resource.id,
+      Object.freeze({
+        resourceID: selected.resource.id,
+        version: nextVersion,
+        body: prepared.body,
+        mime: prepared.mime,
+        versionCreatedAt,
+        tokens: prepared.tokens,
+        lines: prepared.lines,
+      }),
+      sections,
+      dependencies.model,
+      dependencies.fragmenter === undefined ? {} : { fragmenter: dependencies.fragmenter },
+    )
+
+    return Object.freeze({ id: selected.resource.id, version: nextVersion })
+  })
+}

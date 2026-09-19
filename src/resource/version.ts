@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite"
 
 import { assertSpaceAccessible } from "../auth/authorize.js"
+import { extractMarkdownSections, type ExtractedMarkdownSection } from "../document/markdown.js"
 import {
   deleteIndexUnitRecordsForResource,
   getResourceRecord,
@@ -25,8 +26,16 @@ import {
   getOrCreateCachedEmbedding,
   insertSemanticIndexRow,
 } from "../search/semantic.js"
+import { classifyResourceContent } from "./classify.js"
+import {
+  RESOURCE_MIME,
+  type ResourceMime,
+  type ResourceRecord,
+  type ResourceSectionRecord,
+  type ResourceVersionRecord,
+  type TokenCounter,
+} from "./model.js"
 import type { Model2VecModel } from "./semantic-id/model2vec.js"
-import type { ResourceRecord, ResourceVersionRecord } from "./model.js"
 
 const LOCAL_TIMESTAMP_PATTERN = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/
 
@@ -47,6 +56,14 @@ function selectedVersion(value: number | undefined, currentVersion: number): num
     throw new RangeError("version must be a positive integer")
   }
   return version
+}
+
+function tokenCount(countTokens: TokenCounter, source: string): number {
+  const value = countTokens(source)
+  if (!Number.isInteger(value) || value < 0) {
+    throw new TypeError("TokenCounter must return a non-negative integer")
+  }
+  return value
 }
 
 export interface AuthorizedResourceVersion {
@@ -113,6 +130,10 @@ function logicalLineChunks(source: string): readonly string[] {
   return chunks
 }
 
+export function logicalLineCount(source: string): number {
+  return logicalLineChunks(source).length
+}
+
 export function sliceLogicalLines(
   source: string,
   offset: number,
@@ -154,6 +175,32 @@ export function isPublicLocalTimestamp(value: string): boolean {
   return LOCAL_TIMESTAMP_PATTERN.test(value)
 }
 
+export interface PreparedResourceVersionContent {
+  readonly body: string
+  readonly mime: ResourceMime
+  readonly tokens: number
+  readonly lines: number
+  readonly sections: readonly ExtractedMarkdownSection[]
+}
+
+/** Classify and derive immutable metadata once, before a Version transaction begins. */
+export function prepareResourceVersionContent(
+  body: string,
+  countTokens: TokenCounter,
+): PreparedResourceVersionContent {
+  const mime = classifyResourceContent(body)
+  const sections = mime === RESOURCE_MIME.markdown
+    ? extractMarkdownSections(body, countTokens)
+    : Object.freeze([])
+  return Object.freeze({
+    body,
+    mime,
+    tokens: tokenCount(countTokens, body),
+    lines: logicalLineCount(body),
+    sections,
+  })
+}
+
 export interface CurrentVersionIndexOptions {
   readonly fragmenter?: MarkdownFragmenter
 }
@@ -188,11 +235,58 @@ function prepareIndexUnits(
 }
 
 /**
- * Atomically replace searchable membership for one Resource with its current
- * immutable Version. Embeddings are resolved before the swap so an embedding
- * failure leaves the previous searchable index intact; cache rows are reusable
- * state and remain independent from index membership.
+ * Replace searchable membership for a Version that is already current. The
+ * caller owns the surrounding transaction when this is part of a Version write.
  */
+export function replaceResourceVersionIndex(
+  database: Database,
+  resourceID: string,
+  version: ResourceVersionRecord,
+  sections: readonly ResourceSectionRecord[],
+  model: Model2VecModel,
+  options: CurrentVersionIndexOptions = {},
+): void {
+  const current = getResourceRecord(database, resourceID)
+  if (current === undefined) throw new Error("Resource disappeared during indexing")
+  if (current.currentVersion !== version.version) {
+    throw new Error("Resource current version changed during indexing")
+  }
+  const spaceID = getResourceSpaceID(database, resourceID)
+  if (spaceID === undefined) throw new Error("Resource storage space not found")
+
+  const units = buildVersionIndexUnits(version, sections, options.fragmenter)
+  const prepared = prepareIndexUnits(database, model, units)
+  const existingIndexUnitIDs = listIndexUnitRecords(database, resourceID).map(({ id }) => id)
+  deleteLexicalIndexRows(database, existingIndexUnitIDs)
+  deleteSemanticIndexRows(database, existingIndexUnitIDs)
+  deleteIndexUnitRecordsForResource(database, resourceID)
+
+  for (const item of prepared) {
+    const unit = item.definition
+    const indexUnitID = insertIndexUnitRecord(database, {
+      unitKey: unit.unitKey,
+      spaceID,
+      resourceID: unit.resourceID,
+      version: unit.version,
+      unitKind: unit.kind,
+      ...(unit.sectionIndex === undefined ? {} : { sectionIndex: unit.sectionIndex }),
+      unitIndex: unit.unitIndex,
+      contentHash: unit.contentHash,
+      tokens: unit.tokens,
+    })
+    if (unit.lexical) {
+      insertLexicalIndexRow(database, indexUnitID, spaceID, unit.text)
+    }
+    if (unit.semantic) {
+      if (item.embedding === undefined) {
+        throw new Error("Prepared semantic index unit is missing its embedding")
+      }
+      insertSemanticIndexRow(database, indexUnitID, spaceID, unit.kind, item.embedding)
+    }
+  }
+}
+
+/** Atomically rebuild searchable membership for the current immutable Version. */
 export function indexCurrentResourceVersion(
   database: Database,
   resourceID: string,
@@ -204,45 +298,8 @@ export function indexCurrentResourceVersion(
   const version = getResourceVersionRecord(database, resourceID, resource.currentVersion)
   if (version === undefined) throw new Error("Current Resource version not found")
   const sections = listResourceSectionRecords(database, resourceID, resource.currentVersion)
-  const units = buildVersionIndexUnits(version, sections, options.fragmenter)
-  const prepared = prepareIndexUnits(database, model, units)
 
   withTransaction(database, () => {
-    const current = getResourceRecord(database, resourceID)
-    if (current === undefined) throw new Error("Resource disappeared during indexing")
-    if (current.currentVersion !== version.version) {
-      throw new Error("Resource current version changed during indexing")
-    }
-    const spaceID = getResourceSpaceID(database, resourceID)
-    if (spaceID === undefined) throw new Error("Resource storage space not found")
-
-    const existingIndexUnitIDs = listIndexUnitRecords(database, resourceID).map(({ id }) => id)
-    deleteLexicalIndexRows(database, existingIndexUnitIDs)
-    deleteSemanticIndexRows(database, existingIndexUnitIDs)
-    deleteIndexUnitRecordsForResource(database, resourceID)
-
-    for (const item of prepared) {
-      const unit = item.definition
-      const indexUnitID = insertIndexUnitRecord(database, {
-        unitKey: unit.unitKey,
-        spaceID,
-        resourceID: unit.resourceID,
-        version: unit.version,
-        unitKind: unit.kind,
-        ...(unit.sectionIndex === undefined ? {} : { sectionIndex: unit.sectionIndex }),
-        unitIndex: unit.unitIndex,
-        contentHash: unit.contentHash,
-        tokens: unit.tokens,
-      })
-      if (unit.lexical) {
-        insertLexicalIndexRow(database, indexUnitID, spaceID, unit.text)
-      }
-      if (unit.semantic) {
-        if (item.embedding === undefined) {
-          throw new Error("Prepared semantic index unit is missing its embedding")
-        }
-        insertSemanticIndexRow(database, indexUnitID, spaceID, unit.kind, item.embedding)
-      }
-    }
+    replaceResourceVersionIndex(database, resourceID, version, sections, model, options)
   })
 }

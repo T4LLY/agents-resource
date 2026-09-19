@@ -472,3 +472,27 @@ export function deleteIndexUnitRecordsForResource(
 ): void {
   database.query("DELETE FROM index_units WHERE resource_id = ?").run(resourceID)
 }
+
+/** Compare-and-set the current immutable Version inside the caller's write transaction. */
+export function updateResourceCurrentVersion(
+  database: Database,
+  resourceID: string,
+  expectedVersion: number,
+  nextVersion: number,
+): void {
+  validatePositiveInteger(expectedVersion, "expectedVersion")
+  validatePositiveInteger(nextVersion, "nextVersion")
+  if (nextVersion !== expectedVersion + 1) {
+    throw new RangeError("nextVersion must be exactly expectedVersion + 1")
+  }
+  const result = database
+    .query(
+      `UPDATE resources
+       SET current_version = ?
+       WHERE id = ? AND current_version = ?`,
+    )
+    .run(nextVersion, resourceID, expectedVersion)
+  if (result.changes !== 1) {
+    throw new Error("Resource current version changed before apply committed")
+  }
+}
