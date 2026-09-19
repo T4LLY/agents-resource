@@ -119,6 +119,25 @@ function mime(value: string): ResourceMime {
 }
 
 /** Resolve one canonical domain Space to one stable SQLite row. */
+export function findResourceSpaceID(
+  database: Database,
+  space: ResourceSpace,
+): number | undefined {
+  if (space.kind === "self") {
+    const row = database
+      .query("SELECT id FROM spaces WHERE kind = 'self' AND self_session_id = ?")
+      .get(space.sessionID) as { readonly id: number } | null
+    return row === null ? undefined : validatePositiveInteger(row.id, "space id")
+  }
+
+  const row = database
+    .query(
+      "SELECT id FROM spaces WHERE kind = 'edge' AND parent_session_id = ? AND child_session_id = ?",
+    )
+    .get(space.parentSessionID, space.childSessionID) as { readonly id: number } | null
+  return row === null ? undefined : validatePositiveInteger(row.id, "space id")
+}
+
 export function ensureResourceSpace(database: Database, space: ResourceSpace): number {
   if (space.kind === "self") {
     database

@@ -3,6 +3,7 @@ import type { Database } from "bun:sqlite"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
 import { POTION_CODE_EMBEDDING_DIMENSIONS } from "../storage/vector.js"
 import type { IndexUnitKind } from "./fragment.js"
+import type { SemanticIndexCandidate } from "./rank.js"
 
 function positiveInteger(value: number, label: string): number {
   if (!Number.isInteger(value) || value < 1) {
@@ -148,4 +149,155 @@ export function deleteSemanticIndexRows(
   for (const indexUnitID of indexUnitIDs) {
     remove.run(positiveInteger(indexUnitID, "indexUnitID"))
   }
+}
+
+export function encodeSemanticText(
+  model: Model2VecModel,
+  text: string,
+): Float32Array {
+  return normalizedEmbedding(model, text)
+}
+
+interface SemanticCandidateRow {
+  readonly index_unit_id: number | bigint
+  readonly resource_id: string
+  readonly version: number
+  readonly unit_kind: IndexUnitKind
+  readonly section_index: number | null
+  readonly tokens: number
+  readonly distance: number
+}
+
+function semanticCandidate(row: SemanticCandidateRow): SemanticIndexCandidate {
+  const indexUnitID = Number(row.index_unit_id)
+  positiveInteger(indexUnitID, "index unit id")
+  positiveInteger(row.version, "version")
+  if (!Number.isInteger(row.tokens) || row.tokens < 0) {
+    throw new Error("Persisted candidate tokens are invalid")
+  }
+  if (!Number.isFinite(row.distance) || row.distance < 0) {
+    throw new Error("sqlite-vec returned an invalid distance")
+  }
+  return Object.freeze({
+    indexUnitID,
+    resourceID: row.resource_id,
+    version: row.version,
+    unitKind: row.unit_kind,
+    ...(row.section_index === null ? {} : { sectionIndex: row.section_index }),
+    tokens: row.tokens,
+    distance: row.distance,
+  })
+}
+
+function semanticRowCount(
+  database: Database,
+  spaceID: number,
+  kind?: IndexUnitKind,
+): number {
+  const row = (kind === undefined
+    ? database
+        .query(
+          `SELECT count(*) AS count
+           FROM index_units
+           JOIN resources ON resources.id = index_units.resource_id
+           WHERE index_units.space_id = ?
+             AND index_units.unit_kind <> 'json'
+             AND resources.current_version = index_units.version`,
+        )
+        .get(spaceID)
+    : database
+        .query(
+          `SELECT count(*) AS count
+           FROM index_units
+           JOIN resources ON resources.id = index_units.resource_id
+           WHERE index_units.space_id = ?
+             AND index_units.unit_kind = ?
+             AND resources.current_version = index_units.version`,
+        )
+        .get(spaceID, kind)) as { readonly count: number | bigint } | null
+  if (row === null) return 0
+  const count = Number(row.count)
+  if (!Number.isSafeInteger(count) || count < 0) {
+    throw new Error("Invalid sqlite-vec candidate count")
+  }
+  return count
+}
+
+/**
+ * Retrieve every semantic candidate from one already-authorized Space. Using k
+ * equal to the filtered row count avoids introducing an unspecified v1 public
+ * candidate limit while keeping nearest-neighbor work inside sqlite-vec.
+ */
+export function findSemanticCandidates(
+  database: Database,
+  spaceID: number,
+  embedding: Float32Array,
+  kind?: IndexUnitKind,
+): readonly SemanticIndexCandidate[] {
+  positiveInteger(spaceID, "spaceID")
+  if (embedding.length !== POTION_CODE_EMBEDDING_DIMENSIONS) {
+    throw new RangeError(
+      `Semantic query requires ${POTION_CODE_EMBEDDING_DIMENSIONS} dimensions`,
+    )
+  }
+  const count = semanticRowCount(database, spaceID, kind)
+  if (count === 0) return Object.freeze([])
+
+  const rows = (kind === undefined
+    ? database
+        .query(
+          `SELECT
+            search_vec.index_unit_id,
+            index_units.resource_id,
+            index_units.version,
+            index_units.unit_kind,
+            index_units.section_index,
+            COALESCE(sections.tokens, index_units.tokens) AS tokens,
+            search_vec.distance
+           FROM search_vec
+           JOIN index_units ON index_units.id = search_vec.index_unit_id
+           JOIN resources ON resources.id = index_units.resource_id
+           LEFT JOIN sections
+             ON sections.resource_id = index_units.resource_id
+            AND sections.version = index_units.version
+            AND sections.section_index = index_units.section_index
+           WHERE search_vec.embedding MATCH ?
+             AND search_vec.space_id = ?
+             AND k = ?
+             AND resources.current_version = index_units.version
+           ORDER BY search_vec.distance`,
+        )
+        .all(embedding, spaceID, count)
+    : database
+        .query(
+          `SELECT
+            search_vec.index_unit_id,
+            index_units.resource_id,
+            index_units.version,
+            index_units.unit_kind,
+            index_units.section_index,
+            COALESCE(sections.tokens, index_units.tokens) AS tokens,
+            search_vec.distance
+           FROM search_vec
+           JOIN index_units ON index_units.id = search_vec.index_unit_id
+           JOIN resources ON resources.id = index_units.resource_id
+           LEFT JOIN sections
+             ON sections.resource_id = index_units.resource_id
+            AND sections.version = index_units.version
+            AND sections.section_index = index_units.section_index
+           WHERE search_vec.embedding MATCH ?
+             AND search_vec.space_id = ?
+             AND search_vec.unit_kind = ?
+             AND k = ?
+             AND resources.current_version = index_units.version
+           ORDER BY search_vec.distance`,
+        )
+        .all(embedding, spaceID, kind, count)) as readonly SemanticCandidateRow[]
+
+  const candidates = rows.map(semanticCandidate)
+  candidates.sort((left, right) => {
+    const distance = left.distance - right.distance
+    return distance !== 0 ? distance : left.indexUnitID - right.indexUnitID
+  })
+  return Object.freeze(candidates)
 }
