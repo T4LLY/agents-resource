@@ -74,6 +74,90 @@ Project core modules SHALL depend on project-owned caller/topology types populat
 - **THEN** the compatibility change is handled by `@t4lly/opencode-version-adapter`
 - **AND** Resource authorization and search modules do not add generation-specific branches
 
+### Requirement: Delegate OpenCode host mechanics through opencode-version-adapter
+
+The project SHALL use `@t4lly/opencode-version-adapter` not only as a version switch but as the normalized host integration boundary for OpenCode-owned mechanics.
+
+The adapter contract SHALL provide or be extended to provide normalized capabilities for:
+
+- current Tool invocation identity and context,
+- Session topology reads including direct parent and direct children,
+- Tool registration and invocation context,
+- plugin lifecycle integration,
+- host cancellation through the invocation `AbortSignal`, and
+- host-provided directory/worktree context when an operation needs it.
+
+The project SHALL prefer extending `@t4lly/opencode-version-adapter` with normalized `session-topology` and `tool-registration` capabilities over importing generation-specific OpenCode APIs directly. Public Tool schemas remain owned by this project, while Tool registration and host execution mechanics are delegated through the adapter/OpenCode host.
+
+Generic Tool-output safety such as host-level output truncation SHALL remain an OpenCode responsibility. The Resource project SHALL NOT add a second generic truncation framework merely to duplicate host behavior; Resource-specific `slice` and `lines` remain part of the public Resource contract.
+
+Domain validation, scope authorization, Resource semantics, and output shapes remain project responsibilities even when OpenCode performs schema validation and Tool execution.
+
+#### Scenario: Tool registration changes between OpenCode generations
+- **WHEN** supported OpenCode generations expose different concrete Tool registration APIs
+- **THEN** `@t4lly/opencode-version-adapter` normalizes that difference
+- **AND** Resource Tool modules do not add generation-specific registration branches
+
+#### Scenario: A Tool invocation is cancelled
+- **WHEN** OpenCode cancels the active Resource Tool invocation
+- **THEN** the adapter exposes the host cancellation signal to the Resource operation
+- **AND** the Resource project does not create a competing cancellation identity
+
+### Requirement: Delegate commodity mechanisms while retaining Resource semantics
+
+The implementation SHALL delegate mature commodity mechanisms to focused packages or runtime APIs where that delegation does not change the Resource contract.
+
+The initial delegation plan SHALL be:
+
+- unified-diff creation, parsing, and clean application through the `diff` package,
+- Markdown syntax parsing through `mdast-util-from-markdown`, with heading text extraction through `mdast-util-to-string`,
+- JSON syntax parsing through the runtime `JSON` implementation,
+- SHA-256 and equivalent standard hashing through the runtime crypto API,
+- local-time formatting through the runtime `Date`/`Intl` facilities,
+- SQLite connection/transaction execution through the host runtime SQLite driver,
+- lexical candidate retrieval through SQLite FTS5, and
+- semantic nearest-neighbor candidate retrieval through `sqlite-vec`.
+
+The project SHALL NOT introduce an ORM solely to wrap the Resource database in v1. Raw SQL MAY be used where FTS5, `vec0`, `BEGIN IMMEDIATE`, or other SQLite-specific behavior is part of the design.
+
+Delegating unified diff SHALL NOT delegate Resource targeting or Version creation: the explicit Resource `id` remains authoritative, patch header paths are non-semantic, and a successful patch becomes a new immutable Version only through the Resource transaction.
+
+Delegating Markdown parsing SHALL NOT delegate Section semantics: the project still defines Section indexes, heading paths, non-overlapping ranges, token/line metadata, and the rule that a parent Section does not duplicate nested child content.
+
+#### Scenario: A unified diff is applied
+- **WHEN** `apply` receives a valid unified diff
+- **THEN** the `diff` package may parse and apply the hunks
+- **AND** project code still determines the target Resource and commits the resulting immutable Version atomically
+
+#### Scenario: Markdown headings are parsed
+- **WHEN** a Markdown Version is created
+- **THEN** mdast utilities may recognize Markdown headings and heading text
+- **AND** project code derives the persisted Section identities and non-overlapping ranges
+
+### Requirement: Keep project-specific semantics in project code
+
+External packages and OpenCode SHALL NOT own the semantics that define this Resource system. Project code SHALL remain authoritative for at least:
+
+- canonical `self` and parent/child edge Resource spaces,
+- authorization and eligible-space construction,
+- stable Resource identity and immutable Version lifecycle,
+- Section public identity and non-overlap behavior,
+- JSON structural-path behavior used by `search` and `get`,
+- public `search`, `query`, and `like` result shapes,
+- RRF and candidate ranking policy,
+- Fragment-to-Section and Section-to-Resource collapse,
+- `like` search-space construction,
+- Houbridge-compatible semantic tag selection and prefix-local ordinal allocation, and
+- creation-time parser metadata immutability.
+
+Small algorithms such as RRF combination or semantic-id vector/tag selection SHALL remain local when wrapping a package would obscure these project-specific semantics without removing meaningful implementation complexity.
+
+Tokenizer/model helpers MAY use a maintained Hugging Face-compatible implementation only when golden tests demonstrate parity with the Houbridge semantic-id behavior required by this specification. A tokenizer substitution SHALL NOT be accepted merely because it is API-compatible if it changes generated Resource ids.
+
+#### Scenario: A dependency changes ranking behavior
+- **WHEN** an external search or parsing dependency would change public Section identity, Resource id generation, authorization, or ranking semantics
+- **THEN** the project preserves its specified semantics rather than adopting the dependency behavior implicitly
+
 ### Requirement: Implement v1 entirely in TypeScript
 
 The v1 implementation SHALL be TypeScript-only and SHALL run inside the OpenCode plugin process.
@@ -185,33 +269,36 @@ A cache hit SHALL NOT by itself make a Resource or Section searchable; searchabl
 - **THEN** embedding generation may reuse the cached vector
 - **AND** the appropriate current searchable index row is maintained separately in sqlite-vec
 
-### Requirement: Separate Resource, document, search, embedding, and persistence responsibilities
+### Requirement: Separate adapter, domain, search, model, and persistence responsibilities
 
-The TypeScript core SHALL keep these responsibilities in separate module families:
+The TypeScript implementation SHALL keep these responsibilities distinct:
 
-- `auth`: scope resolution and authorization,
-- `resource`: classification, immutable Version lifecycle, apply/diff behavior, and semantic Resource id generation,
-- `document`: Markdown Section extraction,
-- `retrieval`: direct `get`, `slice`, and `lines` behavior,
-- `search`: literal/structural search, lexical indexing, semantic fragments, ranked `query`, `like`, and RRF/candidate collapse,
-- `embedding`: Potion/model access, vector operations, and embedding cache support,
-- `storage`: SQLite schema, transactions, and persistence repositories,
-- `opencode`: context/topology adaptation through `@t4lly/opencode-version-adapter`,
-- `tools`: public OpenCode Tool definitions.
+- `adapter`: the single project-side OpenCode boundary, implemented through `@t4lly/opencode-version-adapter`,
+- `tools`: public Resource Tool schemas and thin delegation into project operations,
+- `auth`: canonical Resource-space resolution and authorization,
+- `resource`: Resource/Version models, classification, immutable lifecycle, and Houbridge-compatible semantic-id behavior,
+- `document`: Markdown-to-Section derivation on top of delegated Markdown parsing,
+- `search`: literal/structural search, Fragment generation, FTS5/sqlite-vec candidate retrieval, `query`, `like`, RRF, and candidate collapse,
+- `storage`: SQLite connection/schema, transactions, repositories, FTS5 access, sqlite-vec access, and embedding-cache persistence.
 
-Dependencies SHALL NOT be inverted so that storage imports public Tool modules or embedding imports OpenCode APIs.
+Model2Vec/Potion loading and embedding support MAY be colocated under `resource/semantic-id` and `search` unless implementation size justifies a separate model module. A separate abstraction SHALL NOT be created merely to mirror a dependency's package structure.
 
-#### Scenario: Embedding implementation is changed
-- **WHEN** the embedding adapter is replaced without changing the public Resource contract
-- **THEN** OpenCode Tool schemas and SQLite Resource/version ownership do not need to be reimplemented
+Dependencies SHALL flow inward from `tools`/`adapter` to Resource domain operations and persistence helpers. `storage` SHALL NOT import public Tool modules, and Resource/search code SHALL NOT import generation-specific OpenCode implementations.
 
-### Requirement: Use the initial TypeScript source layout
+#### Scenario: OpenCode integration changes
+- **WHEN** OpenCode changes a host API while Resource semantics remain unchanged
+- **THEN** the primary project change is confined to `@t4lly/opencode-version-adapter` and the thin `adapter/opencode.ts` boundary
+- **AND** authorization, Version, query, and persistence modules do not gain OpenCode-generation branches
 
-The initial implementation SHALL use the following responsibility-oriented source layout, allowing small colocated helper files when implementation details require them:
+### Requirement: Use the delegated TypeScript source layout
+
+The initial implementation SHALL use the following compact responsibility-oriented layout, allowing a small helper file to be split out when a file approaches an independent responsibility:
 
 ```text
 src/
 ├─ index.ts
+├─ adapter/
+│  └─ opencode.ts
 ├─ tools/
 │  ├─ store.ts
 │  ├─ apply.ts
@@ -223,67 +310,63 @@ src/
 │  ├─ lines.ts
 │  ├─ search.ts
 │  ├─ query.ts
-│  ├─ like.ts
-│  └─ shared.ts
-├─ opencode/
-│  ├─ context.ts
-│  └─ topology.ts
+│  └─ like.ts
 ├─ auth/
-│  ├─ scope.ts
+│  ├─ space.ts
 │  └─ authorize.ts
 ├─ resource/
 │  ├─ model.ts
 │  ├─ classify.ts
 │  ├─ version.ts
-│  ├─ apply.ts
-│  ├─ diff.ts
 │  └─ semantic-id/
-│     ├─ index.ts
-│     ├─ model.ts
-│     ├─ tokens.ts
+│     ├─ model2vec.ts
+│     ├─ tags.ts
 │     └─ ordinal.ts
 ├─ document/
-│  ├─ markdown.ts
-│  └─ sections.ts
-├─ retrieval/
-│  ├─ get.ts
-│  ├─ slice.ts
-│  └─ lines.ts
+│  └─ markdown.ts
 ├─ search/
 │  ├─ literal.ts
 │  ├─ json.ts
+│  ├─ fragment.ts
 │  ├─ lexical.ts
 │  ├─ semantic.ts
-│  ├─ fragments.ts
 │  ├─ query.ts
 │  ├─ like.ts
-│  └─ rrf.ts
-├─ embedding/
-│  ├─ potion.ts
-│  ├─ cache.ts
-│  └─ cosine.ts
+│  └─ rank.ts
 └─ storage/
    ├─ database.ts
    ├─ schema.ts
-   ├─ resource.ts
-   ├─ version.ts
-   ├─ sections.ts
-   ├─ search.ts
-   └─ semantic-id.ts
+   ├─ repository.ts
+   └─ vector.ts
 ```
 
-The layout SHALL NOT contain a Rust crate or native-bridge subtree in v1. Code under `src/opencode/` SHALL use `@t4lly/opencode-version-adapter` as its OpenCode compatibility dependency rather than importing generation-specific OpenCode internals.
+`adapter/opencode.ts` SHALL be the only project module intended to know the normalized OpenCode adapter surface. It SHALL NOT contain Resource authorization policy.
 
-#### Scenario: A contributor locates SQLite code
-- **WHEN** a contributor needs to change SQLite schema or Resource persistence
-- **THEN** the primary implementation is under `src/storage/`
-- **AND** public Tool files do not serve as the persistence layer
+`resource/version.ts` MAY coordinate direct Version reads and new-Version creation so that separate `apply.ts`, `diff.ts`, or `retrieval/` implementations are not created unless their project-owned logic becomes large enough to justify a split. The actual unified-diff algorithm remains delegated to `diff`.
+
+`document/markdown.ts` SHALL adapt mdast output into project Section metadata rather than reimplementing a Markdown parser.
+
+`storage/vector.ts` SHALL wrap sqlite-vec insertion/removal/KNN operations; TypeScript SHALL NOT become the primary full-scan vector database.
+
+The layout SHALL NOT contain Rust crates, N-API bindings, a native helper subtree, a duplicate OpenCode topology registry, or a private copy of generation-specific OpenCode session code.
+
+#### Scenario: A contributor locates OpenCode-specific code
+- **WHEN** a contributor needs to adapt normalized OpenCode host context into project caller/topology types
+- **THEN** the project-side code is located in `src/adapter/opencode.ts`
+- **AND** core Resource/search modules remain independent of OpenCode generation details
+
+#### Scenario: A contributor locates vector search code
+- **WHEN** a contributor changes sqlite-vec KNN persistence/query behavior
+- **THEN** the database-facing implementation is under `src/storage/vector.ts`
+- **AND** public `query` and `like` semantics remain under `src/search/`
 
 ## Implementation planning guidance
 
-The expected v1 production implementation size for this TypeScript-only architecture is approximately **4,000-6,000 LOC**, excluding tests, OpenSpec, generated files, dependencies, and vendored model assets.
+With the agreed delegation boundaries, the expected v1 production implementation size is approximately **3,000-4,500 LOC**, excluding tests, OpenSpec, generated files, dependencies, and vendored model assets.
 
-Typical implementation files should remain roughly **100-350 LOC**. Files approaching **600 LOC** should trigger a responsibility-split review rather than being treated as a hard runtime or compatibility requirement.
+Typical project-owned implementation files should remain roughly **100-350 LOC**. Files approaching **600 LOC** should trigger a responsibility-split review rather than being treated as a hard runtime or compatibility requirement.
+
+The LOC estimate assumes Markdown syntax handling, unified-diff mechanics, FTS5, sqlite-vec vector search, standard JSON/hash/time behavior, and OpenCode compatibility mechanics are not reimplemented locally.
 
 The LOC figures are planning estimates only and SHALL NOT be used as behavioral acceptance criteria.
 

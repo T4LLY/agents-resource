@@ -10,6 +10,7 @@ context: |
   OpenCode tools are the primary public surface. The v1 implementation is TypeScript-only and runs in the OpenCode plugin process.
   OpenCode compatibility is delegated to @t4lly/opencode-version-adapter; Resource core code does not branch on OpenCode generations.
   Semantic vector candidate retrieval uses sqlite-vec 0.1.9 vec0 flat KNN; lexical retrieval uses SQLite FTS5.
+  Commodity mechanisms are delegated where practical: OpenCode host integration through opencode-version-adapter, unified diff through diff, Markdown parsing through mdast utilities, and standard JSON/hash/time behavior through the runtime.
   Core behavior must not depend on generation-specific OpenCode APIs even though the core and adapter share one TypeScript process.
 
 rules:
@@ -25,6 +26,7 @@ rules:
     - Keep OpenCode integration behind @t4lly/opencode-version-adapter; extend that adapter instead of reaching through to generation-specific OpenCode internals.
     - Use SQLite FTS5 for lexical retrieval and sqlite-vec 0.1.9 vec0 flat KNN for semantic vector candidate retrieval in v1.
     - Keep v1 TypeScript-only; do not introduce Rust, N-API, a native helper process, or an internal CLI boundary.
-    - Keep public Tool handlers thin and keep SQLite, parsing, indexing, ranking, and semantic-id logic in core modules.
+    - Keep public Tool handlers thin and delegate OpenCode host mechanics through @t4lly/opencode-version-adapter.
+    - Delegate commodity parsing/diff/runtime mechanisms to maintained packages or runtime APIs while retaining project-specific Resource semantics in core modules.
     - Keep Resource/version persistence, Markdown parsing, search fragments, and retrieval/ranking as separate responsibilities.
     - Treat stored Resource versions as immutable.
