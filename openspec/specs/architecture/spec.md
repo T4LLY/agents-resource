@@ -55,15 +55,24 @@ A known Resource id SHALL NOT by itself bypass scope authorization.
 - **THEN** retrieval and search fail authorization
 - **AND** the Resource content is not returned
 
-### Requirement: Keep OpenCode-specific behavior behind an adapter
+### Requirement: Keep OpenCode-specific behavior behind opencode-version-adapter
 
-Core Resource, version, parsing, retrieval, and ranking behavior SHALL NOT depend directly on OpenCode APIs.
+Core Resource, version, parsing, retrieval, and ranking behavior SHALL NOT depend directly on generation-specific OpenCode APIs.
 
-An OpenCode adapter SHALL provide current Session identity, direct parent/child topology, lifecycle integration, and tool bindings to the core.
+The OpenCode adapter layer SHALL use `@t4lly/opencode-version-adapter` as the compatibility boundary between this project and OpenCode. OpenCode version/generation differences SHALL be resolved in that adapter rather than by branching inside Resource core modules.
+
+The adapter SHALL provide the normalized values needed by Resource operations, including the current Session identity and the direct parent/child topology required for authorization. If a required normalized semantic value is not yet exposed by `@t4lly/opencode-version-adapter`, the adapter contract SHALL be extended there rather than reaching through to generation-specific OpenCode internals from this project.
+
+Project core modules SHALL depend on project-owned caller/topology types populated from `@t4lly/opencode-version-adapter`; they SHALL NOT import OpenCode generation-specific session implementations directly.
 
 #### Scenario: Core retrieval is tested without OpenCode
 - **WHEN** core Resource behavior is exercised with a test identity/topology adapter
 - **THEN** Resource/version/parser/retrieval behavior can run without an OpenCode process
+
+#### Scenario: OpenCode changes its Session API
+- **WHEN** a supported OpenCode generation changes the concrete API used to read `parentID` or direct children
+- **THEN** the compatibility change is handled by `@t4lly/opencode-version-adapter`
+- **AND** Resource authorization and search modules do not add generation-specific branches
 
 ### Requirement: Implement v1 entirely in TypeScript
 
@@ -91,7 +100,7 @@ Tool modules SHALL delegate authorization, Resource/version behavior, parsing, p
 
 ### Requirement: Pass OpenCode topology through a narrow adapter boundary
 
-The OpenCode adapter SHALL resolve the current `sessionID`, its direct parent when present, and the direct children required by an operation. Core modules SHALL consume this resolved caller/topology context through project-owned TypeScript types rather than importing OpenCode APIs directly.
+The OpenCode adapter SHALL resolve the current `sessionID`, its direct parent when present, and the direct children required by an operation through normalized `@t4lly/opencode-version-adapter` capabilities. Core modules SHALL consume this resolved caller/topology context through project-owned TypeScript types rather than importing OpenCode APIs directly.
 
 The adapter and core MAY execute in the same process; the adapter boundary is a dependency boundary, not a process boundary.
 
@@ -142,6 +151,40 @@ Using one database SHALL NOT create a public `all` scope or a globally searchabl
 - **THEN** those spaces can be queried from one database under one authorization-derived eligible-space set
 - **AND** inaccessible spaces remain ineligible
 
+### Requirement: Use sqlite-vec for v1 semantic vector search
+
+The v1 semantic vector index SHALL use the stable `sqlite-vec` extension and SHALL pin the project dependency to `sqlite-vec` version `0.1.9` until a deliberate dependency update changes that contract.
+
+Semantic candidate retrieval SHALL use `vec0` virtual tables in the same SQLite Resource database as the rest of Resource persistence. The v1 implementation SHALL use sqlite-vec flat KNN search and SHALL NOT depend on pre-release ANN/DiskANN functionality.
+
+SQLite FTS5 SHALL remain responsible for lexical candidate retrieval. `sqlite-vec` SHALL remain responsible for semantic nearest-neighbor candidate retrieval. TypeScript search code SHALL combine those candidate lists and perform RRF, Section collapse, Resource collapse, authorization-preserving result shaping, and public score calculation.
+
+The implementation SHALL NOT load every persisted embedding into TypeScript merely to perform a full in-process cosine scan when the same candidate search can be executed by sqlite-vec.
+
+#### Scenario: Scoped Markdown query runs
+- **WHEN** a scoped `query` performs semantic retrieval over eligible Markdown fragments
+- **THEN** semantic nearest-neighbor candidates are obtained through sqlite-vec
+- **AND** lexical candidates are obtained through FTS5
+- **AND** TypeScript combines the authorized candidate lists according to the Resource query contract
+
+#### Scenario: Like searches current Markdown Resources
+- **WHEN** `like` searches eligible current Markdown Resources or Sections
+- **THEN** vector similarity candidate retrieval is performed by sqlite-vec
+- **AND** JSON Resources remain outside the v1 `like` domain
+
+### Requirement: Keep embedding cache separate from the vector index
+
+Embedding reuse and vector search SHALL remain separate responsibilities.
+
+The Resource database SHALL persist an embedding cache keyed by the deterministic content/index-unit identity and embedding profile. Reusable embeddings MAY be loaded from that cache instead of being recomputed. Searchable vector rows SHALL be inserted into sqlite-vec index tables from the resulting embedding values.
+
+A cache hit SHALL NOT by itself make a Resource or Section searchable; searchable index membership SHALL still follow the current Version/index lifecycle and authorization-constrained query semantics.
+
+#### Scenario: Unchanged content is indexed again
+- **WHEN** an unchanged Markdown Section or Fragment has a reusable embedding for the active embedding profile
+- **THEN** embedding generation may reuse the cached vector
+- **AND** the appropriate current searchable index row is maintained separately in sqlite-vec
+
 ### Requirement: Separate Resource, document, search, embedding, and persistence responsibilities
 
 The TypeScript core SHALL keep these responsibilities in separate module families:
@@ -153,7 +196,7 @@ The TypeScript core SHALL keep these responsibilities in separate module familie
 - `search`: literal/structural search, lexical indexing, semantic fragments, ranked `query`, `like`, and RRF/candidate collapse,
 - `embedding`: Potion/model access, vector operations, and embedding cache support,
 - `storage`: SQLite schema, transactions, and persistence repositories,
-- `opencode`: OpenCode-specific context/topology adaptation,
+- `opencode`: context/topology adaptation through `@t4lly/opencode-version-adapter`,
 - `tools`: public OpenCode Tool definitions.
 
 Dependencies SHALL NOT be inverted so that storage imports public Tool modules or embedding imports OpenCode APIs.
@@ -229,7 +272,7 @@ src/
    └─ semantic-id.ts
 ```
 
-The layout SHALL NOT contain a Rust crate or native-bridge subtree in v1.
+The layout SHALL NOT contain a Rust crate or native-bridge subtree in v1. Code under `src/opencode/` SHALL use `@t4lly/opencode-version-adapter` as its OpenCode compatibility dependency rather than importing generation-specific OpenCode internals.
 
 #### Scenario: A contributor locates SQLite code
 - **WHEN** a contributor needs to change SQLite schema or Resource persistence

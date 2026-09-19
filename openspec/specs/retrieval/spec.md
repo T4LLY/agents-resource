@@ -67,7 +67,7 @@ Query hits SHALL NOT repeat scope or child identity because the input already de
 
 ### Requirement: Rank cross-Resource query with lexical and semantic retrieval
 
-For Markdown candidates, scoped cross-Resource `query` SHALL combine lexical retrieval and semantic retrieval using Reciprocal Rank Fusion or an equivalent implementation that preserves the agreed lexical-plus-semantic behavior. JSON candidates SHALL participate through lexical retrieval only in v1.
+For Markdown candidates, scoped cross-Resource `query` SHALL combine SQLite FTS5 lexical retrieval and sqlite-vec semantic retrieval using Reciprocal Rank Fusion. JSON candidates SHALL participate through lexical retrieval only in v1.
 
 Internal Markdown search fragments MAY contribute to ranking but SHALL NOT be exposed as public identities.
 
@@ -103,7 +103,7 @@ Authorization SHALL still apply; inaccessible sibling, ancestor-beyond-parent, d
 
 With `section`, only that Markdown section SHALL be the semantic seed. JSON SHALL NOT be accepted as a `like` seed and JSON Resources SHALL NOT be returned as `like` candidates in v1.
 
-The seed Resource itself SHALL be excluded from returned Resource candidates. Result section references SHALL use zero-based section indexes, not heading paths. Every hit SHALL expose a similarity score. Result hits SHALL NOT expose MIME or the scope in which a match was found.
+The seed Resource itself SHALL be excluded from returned Resource candidates. Result section references SHALL use zero-based section indexes, not heading paths. Semantic candidate retrieval SHALL use sqlite-vec over the authorized current Markdown search space. Every hit SHALL expose a similarity score. Result hits SHALL NOT expose MIME or the scope in which a match was found.
 
 #### Scenario: Similar Resource exists on an authorized child edge
 - **WHEN** Agent B calls `like` for one of its self Resources
