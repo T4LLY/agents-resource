@@ -9,16 +9,11 @@ import {
   type SessionTopology as OpenCodeSessionTopology,
 } from "@t4lly/opencode-version-adapter"
 
-export interface ResourceSessionInfo {
-  readonly id: string
-  readonly parentID?: string
-}
+import type { SessionInfo, SessionTopology } from "../auth/authorize.js"
 
+export type ResourceSessionInfo = SessionInfo
 /** Project-owned topology contract used by authorization and unit tests. */
-export interface ResourceSessionTopology {
-  get(sessionID: string): Promise<ResourceSessionInfo>
-  children(sessionID: string): Promise<readonly ResourceSessionInfo[]>
-}
+export type ResourceSessionTopology = SessionTopology
 
 export type ResourceToolArgument =
   | {
