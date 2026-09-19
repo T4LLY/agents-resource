@@ -73,7 +73,7 @@ Internal Markdown search fragments MAY contribute to ranking but SHALL NOT be ex
 
 The final scoped query result SHALL contain each Resource id at most once. If the winning candidate belongs to a Markdown section, the result SHALL expose that section by zero-based section index rather than heading path.
 
-Each hit SHALL expose the Resource id, current version, and `tokens`. When a hit identifies a Markdown section, `tokens` SHALL describe that section; otherwise `tokens` SHALL describe the whole current Resource retrieval unit. Query hits SHALL NOT expose MIME; MIME belongs to `info`. Whether a ranked query score is part of the public hit schema remains unspecified.
+Each hit SHALL expose the Resource id, current version, and `tokens`. When a hit identifies a Markdown section, `tokens` SHALL describe that section; otherwise `tokens` SHALL describe the whole current Resource retrieval unit. Query hits SHALL NOT expose MIME; MIME belongs to `info`. Every ranked query hit SHALL expose its ranking score.
 
 #### Scenario: Multiple fragments of one section rank highly
 - **WHEN** several semantic fragments from one Markdown section match the query

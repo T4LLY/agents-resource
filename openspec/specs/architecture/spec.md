@@ -65,6 +65,185 @@ An OpenCode adapter SHALL provide current Session identity, direct parent/child 
 - **WHEN** core Resource behavior is exercised with a test identity/topology adapter
 - **THEN** Resource/version/parser/retrieval behavior can run without an OpenCode process
 
+### Requirement: Implement v1 entirely in TypeScript
+
+The v1 implementation SHALL be TypeScript-only and SHALL run inside the OpenCode plugin process.
+
+The v1 architecture SHALL NOT require Rust crates, N-API bindings, a native helper executable, or an internal CLI/process boundary between OpenCode tools and the Resource core.
+
+The adoption of an algorithm from Houbridge or ResourceBank SHALL NOT imply adoption of that project's implementation language.
+
+#### Scenario: A Resource tool invokes core behavior
+- **WHEN** an OpenCode Resource tool calls `store`, `query`, or `like`
+- **THEN** the operation remains inside the TypeScript plugin process
+- **AND** no native bridge or child helper process is required
+
+### Requirement: Keep Tool handlers thin
+
+Public Tool modules SHALL own Tool argument schemas, Tool-facing validation, retrieval of the current OpenCode invocation context, and formatting of the specified Tool result.
+
+Tool modules SHALL delegate authorization, Resource/version behavior, parsing, persistence, lexical search, semantic search, ranking, and semantic-id generation to core TypeScript modules rather than implementing those responsibilities independently in each Tool.
+
+#### Scenario: Query Tool is implemented
+- **WHEN** the public `query` Tool receives a valid invocation
+- **THEN** its Tool module resolves the invocation context and delegates to shared authorization/query modules
+- **AND** does not contain its own SQLite, FTS, embedding, or RRF implementation
+
+### Requirement: Pass OpenCode topology through a narrow adapter boundary
+
+The OpenCode adapter SHALL resolve the current `sessionID`, its direct parent when present, and the direct children required by an operation. Core modules SHALL consume this resolved caller/topology context through project-owned TypeScript types rather than importing OpenCode APIs directly.
+
+The adapter and core MAY execute in the same process; the adapter boundary is a dependency boundary, not a process boundary.
+
+#### Scenario: Core authorization is unit-tested
+- **WHEN** a test provides a synthetic caller/topology context to authorization
+- **THEN** the authorization behavior can be tested without constructing an OpenCode Tool context
+- **AND** core authorization does not need an OpenCode API import
+
+### Requirement: Canonicalize public scopes into Resource spaces
+
+Public relative scope selectors SHALL resolve to canonical internal Resource spaces before persistence or retrieval.
+
+The internal space model SHALL distinguish:
+
+- a self space identified by one Session id, and
+- an edge space identified by the ordered direct parent Session id and direct child Session id.
+
+`parent` as seen by a child and `child` as seen by its direct parent SHALL resolve to the same canonical edge space. The database SHALL NOT persist `parent` and `child` as two different identities for the same edge.
+
+#### Scenario: Both sides address one edge
+- **WHEN** parent A addresses scope `child` for B
+- **AND** child B addresses scope `parent`
+- **THEN** both operations resolve the same canonical A-B edge Resource space
+
+### Requirement: Authorize the search space before retrieval work
+
+Authorization SHALL determine the eligible Resource space or spaces before Resource bodies, FTS candidates, semantic vectors, or ranking candidates are retrieved for an operation.
+
+The core SHALL NOT implement authorization by globally searching all Resources and filtering unauthorized hits afterward.
+
+Search and ranking APIs SHALL receive an already-authorized search-space constraint.
+
+#### Scenario: Scoped query runs
+- **WHEN** an Agent queries one direct-child scope
+- **THEN** authorization first resolves the one eligible edge space
+- **AND** lexical and semantic retrieval are constrained to that edge space before candidate ranking
+
+### Requirement: Keep one SQLite Resource database in v1
+
+The v1 implementation SHALL use one SQLite Resource database for Resource spaces, Resources, immutable versions, persisted Markdown sections, lexical indexing metadata, semantic vectors, embedding cache state, and semantic-id allocation state.
+
+Separate SQLite databases SHALL NOT be created per Agent or per parent/child edge. Privacy boundaries SHALL be represented by Resource-space identity and enforced by authorization before data access.
+
+Using one database SHALL NOT create a public `all` scope or a globally searchable memory surface.
+
+#### Scenario: Like spans authorized local spaces
+- **WHEN** `like` considers the caller's self space, direct-parent edge, and direct-child edges
+- **THEN** those spaces can be queried from one database under one authorization-derived eligible-space set
+- **AND** inaccessible spaces remain ineligible
+
+### Requirement: Separate Resource, document, search, embedding, and persistence responsibilities
+
+The TypeScript core SHALL keep these responsibilities in separate module families:
+
+- `auth`: scope resolution and authorization,
+- `resource`: classification, immutable Version lifecycle, apply/diff behavior, and semantic Resource id generation,
+- `document`: Markdown Section extraction,
+- `retrieval`: direct `get`, `slice`, and `lines` behavior,
+- `search`: literal/structural search, lexical indexing, semantic fragments, ranked `query`, `like`, and RRF/candidate collapse,
+- `embedding`: Potion/model access, vector operations, and embedding cache support,
+- `storage`: SQLite schema, transactions, and persistence repositories,
+- `opencode`: OpenCode-specific context/topology adaptation,
+- `tools`: public OpenCode Tool definitions.
+
+Dependencies SHALL NOT be inverted so that storage imports public Tool modules or embedding imports OpenCode APIs.
+
+#### Scenario: Embedding implementation is changed
+- **WHEN** the embedding adapter is replaced without changing the public Resource contract
+- **THEN** OpenCode Tool schemas and SQLite Resource/version ownership do not need to be reimplemented
+
+### Requirement: Use the initial TypeScript source layout
+
+The initial implementation SHALL use the following responsibility-oriented source layout, allowing small colocated helper files when implementation details require them:
+
+```text
+src/
+├─ index.ts
+├─ tools/
+│  ├─ store.ts
+│  ├─ apply.ts
+│  ├─ diff.ts
+│  ├─ get.ts
+│  ├─ info.ts
+│  ├─ sections.ts
+│  ├─ slice.ts
+│  ├─ lines.ts
+│  ├─ search.ts
+│  ├─ query.ts
+│  ├─ like.ts
+│  └─ shared.ts
+├─ opencode/
+│  ├─ context.ts
+│  └─ topology.ts
+├─ auth/
+│  ├─ scope.ts
+│  └─ authorize.ts
+├─ resource/
+│  ├─ model.ts
+│  ├─ classify.ts
+│  ├─ version.ts
+│  ├─ apply.ts
+│  ├─ diff.ts
+│  └─ semantic-id/
+│     ├─ index.ts
+│     ├─ model.ts
+│     ├─ tokens.ts
+│     └─ ordinal.ts
+├─ document/
+│  ├─ markdown.ts
+│  └─ sections.ts
+├─ retrieval/
+│  ├─ get.ts
+│  ├─ slice.ts
+│  └─ lines.ts
+├─ search/
+│  ├─ literal.ts
+│  ├─ json.ts
+│  ├─ lexical.ts
+│  ├─ semantic.ts
+│  ├─ fragments.ts
+│  ├─ query.ts
+│  ├─ like.ts
+│  └─ rrf.ts
+├─ embedding/
+│  ├─ potion.ts
+│  ├─ cache.ts
+│  └─ cosine.ts
+└─ storage/
+   ├─ database.ts
+   ├─ schema.ts
+   ├─ resource.ts
+   ├─ version.ts
+   ├─ sections.ts
+   ├─ search.ts
+   └─ semantic-id.ts
+```
+
+The layout SHALL NOT contain a Rust crate or native-bridge subtree in v1.
+
+#### Scenario: A contributor locates SQLite code
+- **WHEN** a contributor needs to change SQLite schema or Resource persistence
+- **THEN** the primary implementation is under `src/storage/`
+- **AND** public Tool files do not serve as the persistence layer
+
+## Implementation planning guidance
+
+The expected v1 production implementation size for this TypeScript-only architecture is approximately **4,000-6,000 LOC**, excluding tests, OpenSpec, generated files, dependencies, and vendored model assets.
+
+Typical implementation files should remain roughly **100-350 LOC**. Files approaching **600 LOC** should trigger a responsibility-split review rather than being treated as a hard runtime or compatibility requirement.
+
+The LOC figures are planning estimates only and SHALL NOT be used as behavioral acceptance criteria.
+
 ### Requirement: Do not require encryption in v1
 
 The initial implementation SHALL use authorization boundaries for Agent-level privacy and SHALL NOT require encrypted Resource payloads, Agent keypairs, or certificates.

@@ -7,7 +7,8 @@ context: |
   Resources contain UTF-8 text and are classified automatically as JSON object/array or Markdown.
   Resource ids are stable logical identities whose contents advance through immutable numbered versions.
   Markdown versions have persisted heading-derived sections. JSON versions do not have sections.
-  OpenCode tools are the primary public surface. Core behavior must not depend on OpenCode-specific APIs.
+  OpenCode tools are the primary public surface. The v1 implementation is TypeScript-only and runs in the OpenCode plugin process.
+  Core behavior must not depend on OpenCode-specific APIs even though the core and adapter share one TypeScript process.
 
 rules:
   specs:
@@ -20,5 +21,7 @@ rules:
   design:
     - Authorize the caller before Resource retrieval or indexing work exposes content.
     - Keep OpenCode integration behind an adapter boundary.
+    - Keep v1 TypeScript-only; do not introduce Rust, N-API, a native helper process, or an internal CLI boundary.
+    - Keep public Tool handlers thin and keep SQLite, parsing, indexing, ranking, and semantic-id logic in core modules.
     - Keep Resource/version persistence, Markdown parsing, search fragments, and retrieval/ranking as separate responsibilities.
     - Treat stored Resource versions as immutable.
