@@ -2,6 +2,10 @@ import { readFile } from "node:fs/promises"
 
 import type { Database } from "bun:sqlite"
 
+import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
+
+import { jsonResult, optionalString, requireString, runAbortable } from "./arguments.js"
+
 import {
   authorizeScope,
   type SessionTopology,
@@ -127,5 +131,44 @@ export async function storeResource(
     )
 
     return Object.freeze({ id: allocation.resourceID, version: 1 as const })
+  })
+}
+
+
+export function createStoreResourceTool(
+  database: Database,
+  dependencies: StoreResourceDependencies,
+): ResourceToolDefinition {
+  return Object.freeze({
+    description: "Store a new private Resource in self, parent, or direct-child scope.",
+    args: Object.freeze({
+      scope: Object.freeze({ type: "string" as const, minLength: 1 }),
+      child_id: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
+      content: Object.freeze({ type: "string" as const, optional: true }),
+      file: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
+    }),
+    async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
+      const scope = requireString(args, "scope")
+      if (scope !== "self" && scope !== "parent" && scope !== "child") {
+        throw new TypeError("scope must be self, parent, or child")
+      }
+      const childID = optionalString(args, "child_id")
+      const content = optionalString(args, "content", { allowEmpty: true })
+      const file = optionalString(args, "file")
+      const result = await runAbortable(context, () =>
+        storeResource(
+          database,
+          context.sessionID,
+          {
+            scope,
+            ...(childID === undefined ? {} : { child_id: childID }),
+            ...(content === undefined ? {} : { content }),
+            ...(file === undefined ? {} : { file }),
+          },
+          dependencies,
+        ),
+      )
+      return jsonResult(result)
+    },
   })
 }

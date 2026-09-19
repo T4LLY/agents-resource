@@ -1,6 +1,9 @@
 import type { Database } from "bun:sqlite"
 import { createPatch } from "diff"
 
+import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
+import { requireInteger, requireString, throwIfAborted } from "./arguments.js"
+
 import { readAuthorizedResourceVersion } from "../resource/version.js"
 
 export interface DiffResourceInput {
@@ -28,4 +31,24 @@ export function diffResourceVersions(
     input.to_version,
   )
   return createPatch(input.id, from.version.body, to.version.body)
+}
+
+
+export function createDiffResourceTool(database: Database): ResourceToolDefinition {
+  return Object.freeze({
+    description: "Compare two immutable versions of one Resource as unified diff text.",
+    args: Object.freeze({
+      id: Object.freeze({ type: "string" as const, minLength: 1 }),
+      from_version: Object.freeze({ type: "number" as const, integer: true, minimum: 1 }),
+      to_version: Object.freeze({ type: "number" as const, integer: true, minimum: 1 }),
+    }),
+    execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
+      throwIfAborted(context)
+      return diffResourceVersions(database, context.sessionID, {
+        id: requireString(args, "id"),
+        from_version: requireInteger(args, "from_version", 1),
+        to_version: requireInteger(args, "to_version", 1),
+      })
+    },
+  })
 }

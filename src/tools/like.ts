@@ -1,5 +1,9 @@
 import type { Database } from "bun:sqlite"
 
+import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
+
+import { jsonResult, optionalInteger, requireString, runAbortable } from "./arguments.js"
+
 import {
   findSimilarResources,
   type LikeDependencies,
@@ -17,4 +21,33 @@ export function likeResource(
   dependencies: LikeDependencies,
 ): Promise<readonly LikeHit[]> {
   return findSimilarResources(database, callerSessionID, input, dependencies)
+}
+
+
+export function createLikeResourceTool(
+  database: Database,
+  dependencies: LikeDependencies,
+): ResourceToolDefinition {
+  return Object.freeze({
+    description: "Find semantically similar accessible Markdown Resources.",
+    args: Object.freeze({
+      id: Object.freeze({ type: "string" as const, minLength: 1 }),
+      section: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 0 }),
+    }),
+    async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
+      const section = optionalInteger(args, "section", 0)
+      const result = await runAbortable(context, () =>
+        likeResource(
+          database,
+          context.sessionID,
+          {
+            id: requireString(args, "id"),
+            ...(section === undefined ? {} : { section }),
+          },
+          dependencies,
+        ),
+      )
+      return jsonResult(result)
+    },
+  })
 }

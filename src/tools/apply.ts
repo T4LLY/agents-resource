@@ -3,6 +3,10 @@ import { readFile } from "node:fs/promises"
 import type { Database } from "bun:sqlite"
 import { applyPatch } from "diff"
 
+import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
+
+import { jsonResult, optionalString, requireString, runAbortable } from "./arguments.js"
+
 import type { TokenCounter } from "../resource/model.js"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
 import {
@@ -121,5 +125,38 @@ export async function applyResourceDiff(
     )
 
     return Object.freeze({ id: selected.resource.id, version: nextVersion })
+  })
+}
+
+
+export function createApplyResourceTool(
+  database: Database,
+  dependencies: ApplyResourceDependencies,
+): ResourceToolDefinition {
+  return Object.freeze({
+    description: "Apply one unified diff to the current Resource version.",
+    args: Object.freeze({
+      id: Object.freeze({ type: "string" as const, minLength: 1 }),
+      diff: Object.freeze({ type: "string" as const, optional: true }),
+      file: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
+    }),
+    async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
+      const id = requireString(args, "id")
+      const diff = optionalString(args, "diff", { allowEmpty: true })
+      const file = optionalString(args, "file")
+      const result = await runAbortable(context, () =>
+        applyResourceDiff(
+          database,
+          context.sessionID,
+          {
+            id,
+            ...(diff === undefined ? {} : { diff }),
+            ...(file === undefined ? {} : { file }),
+          },
+          dependencies,
+        ),
+      )
+      return jsonResult(result)
+    },
   })
 }
