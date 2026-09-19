@@ -26,3 +26,17 @@ export interface ResourceVersionRecord {
   readonly tokens: number
   readonly lines: number
 }
+
+export interface ResourceSectionRecord {
+  readonly resourceID: string
+  readonly version: number
+  readonly index: number
+  readonly path: readonly string[]
+  readonly startByte: number
+  readonly endByte: number
+  readonly lines: number
+  readonly tokens: number
+}
+
+/** Token counting is injected until OpenSpec chooses one tokenizer/counting contract. */
+export type TokenCounter = (source: string) => number

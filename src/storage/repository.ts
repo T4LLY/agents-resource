@@ -5,6 +5,7 @@ import {
   RESOURCE_MIME,
   type ResourceMime,
   type ResourceRecord,
+  type ResourceSectionRecord,
   type ResourceVersionRecord,
 } from "../resource/model.js"
 
@@ -23,6 +24,18 @@ export interface NewResourceVersionRecord {
   readonly versionCreatedAt: string
   readonly tokens: number
   readonly lines: number
+}
+
+
+export interface NewResourceSectionRecord {
+  readonly resourceID: string
+  readonly version: number
+  readonly index: number
+  readonly path: readonly string[]
+  readonly startByte: number
+  readonly endByte: number
+  readonly lines: number
+  readonly tokens: number
 }
 
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true })
@@ -48,6 +61,18 @@ interface ResourceRow extends SpaceRow {
   readonly resource_id: string
   readonly created_at: string
   readonly current_version: number
+}
+
+
+interface SectionRow {
+  readonly resource_id: string
+  readonly version: number
+  readonly section_index: number
+  readonly path_json: string
+  readonly start_byte: number
+  readonly end_byte: number
+  readonly lines: number
+  readonly tokens: number
 }
 
 interface VersionRow {
@@ -217,4 +242,96 @@ export function getResourceVersionRecord(
     tokens: validateNonNegativeInteger(row.tokens, "tokens"),
     lines: validateNonNegativeInteger(row.lines, "lines"),
   })
+}
+
+function sectionPath(value: string): readonly string[] {
+  const parsed = JSON.parse(value) as unknown
+  if (!Array.isArray(parsed) || parsed.some((part) => typeof part !== "string")) {
+    throw new Error("Invalid persisted Markdown section path")
+  }
+  return Object.freeze([...parsed])
+}
+
+function sectionRecord(row: SectionRow): ResourceSectionRecord {
+  const startByte = validateNonNegativeInteger(row.start_byte, "start_byte")
+  const endByte = validateNonNegativeInteger(row.end_byte, "end_byte")
+  if (endByte < startByte) throw new Error("Invalid persisted Markdown section byte range")
+  return Object.freeze({
+    resourceID: row.resource_id,
+    version: validatePositiveInteger(row.version, "version"),
+    index: validateNonNegativeInteger(row.section_index, "section_index"),
+    path: sectionPath(row.path_json),
+    startByte,
+    endByte,
+    lines: validateNonNegativeInteger(row.lines, "lines"),
+    tokens: validateNonNegativeInteger(row.tokens, "tokens"),
+  })
+}
+
+export function insertResourceSectionRecords(
+  database: Database,
+  records: readonly NewResourceSectionRecord[],
+): void {
+  const insert = database.query(
+    `INSERT INTO sections(
+      resource_id, version, section_index, path_json, start_byte, end_byte, lines, tokens
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+
+  for (const record of records) {
+    validatePositiveInteger(record.version, "version")
+    validateNonNegativeInteger(record.index, "section index")
+    validateNonNegativeInteger(record.startByte, "startByte")
+    validateNonNegativeInteger(record.endByte, "endByte")
+    if (record.endByte < record.startByte) {
+      throw new RangeError("Section endByte must be greater than or equal to startByte")
+    }
+    validateNonNegativeInteger(record.lines, "lines")
+    validateNonNegativeInteger(record.tokens, "tokens")
+    insert.run(
+      record.resourceID,
+      record.version,
+      record.index,
+      JSON.stringify(record.path),
+      record.startByte,
+      record.endByte,
+      record.lines,
+      record.tokens,
+    )
+  }
+}
+
+export function listResourceSectionRecords(
+  database: Database,
+  resourceID: string,
+  version: number,
+): readonly ResourceSectionRecord[] {
+  validatePositiveInteger(version, "version")
+  const rows = database
+    .query(
+      `SELECT resource_id, version, section_index, path_json, start_byte, end_byte, lines, tokens
+       FROM sections
+       WHERE resource_id = ? AND version = ?
+       ORDER BY section_index`,
+    )
+    .all(resourceID, version) as readonly SectionRow[]
+  return Object.freeze(rows.map(sectionRecord))
+}
+
+export function getResourceSectionRecord(
+  database: Database,
+  resourceID: string,
+  version: number,
+  index: number,
+): ResourceSectionRecord | undefined {
+  validatePositiveInteger(version, "version")
+  validateNonNegativeInteger(index, "section index")
+  const row = database
+    .query(
+      `SELECT resource_id, version, section_index, path_json, start_byte, end_byte, lines, tokens
+       FROM sections
+       WHERE resource_id = ? AND version = ? AND section_index = ?`,
+    )
+    .get(resourceID, version, index) as SectionRow | null
+  return row === null ? undefined : sectionRecord(row)
 }
