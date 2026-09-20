@@ -110,6 +110,8 @@ With `section`, only that Markdown section SHALL be the semantic seed. JSON SHAL
 
 The seed Resource itself SHALL be excluded from returned Resource candidates. Result section references SHALL use zero-based section indexes, not heading paths. Semantic candidate retrieval SHALL use sqlite-vec over the authorized current Markdown search space. Every hit SHALL expose a similarity score. Result hits SHALL NOT expose MIME or the scope in which a match was found.
 
+`like` SHALL return at most 10 hits per call. It MAY accept a non-negative zero-based `offset`, defaulting to 0, which SHALL be applied after authorization filtering, seed exclusion, per-Resource deduplication, and global similarity ordering. The public Tool SHALL NOT expose a caller-selected result limit.
+
 #### Scenario: Similar Resource exists on an authorized child edge
 - **WHEN** Agent B calls `like` for one of its self Resources
 - **AND** a semantically similar Resource exists on direct child edge B-C
@@ -130,3 +132,9 @@ The seed Resource itself SHALL be excluded from returned Resource candidates. Re
 - **WHEN** `like` returns an eligible Markdown Resource
 - **THEN** the hit includes its semantic similarity score
 - **AND** does not include MIME or scope metadata
+
+#### Scenario: Page through similar Resources
+- **WHEN** more than 10 eligible Resource candidates exist
+- **THEN** `like` returns at most 10 hits beginning at `offset`
+- **AND** omitted `offset` behaves as `offset=0`
+- **AND** no caller-selected result limit is exposed

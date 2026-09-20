@@ -33,9 +33,11 @@ export function createLikeResourceTool(
     args: Object.freeze({
       id: Object.freeze({ type: "string" as const, minLength: 1 }),
       section: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 0 }),
+      offset: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 0 }),
     }),
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       const section = optionalInteger(args, "section", 0)
+      const offset = optionalInteger(args, "offset", 0)
       const result = await runAbortable(context, () =>
         likeResource(
           database,
@@ -43,6 +45,7 @@ export function createLikeResourceTool(
           {
             id: requireString(args, "id"),
             ...(section === undefined ? {} : { section }),
+            ...(offset === undefined ? {} : { offset }),
           },
           dependencies,
         ),

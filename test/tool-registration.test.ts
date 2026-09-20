@@ -104,6 +104,10 @@ test("complete Resource Tool surface delegates JSON and raw results through one 
     ))).toHaveLength(1)
     const similar = JSON.parse(await tools["like"]!.execute({ id: stored.id }, context)) as readonly { readonly id: string }[]
     expect(similar.some((hit) => hit.id === second.id)).toBe(true)
+    expect(JSON.parse(await tools["like"]!.execute(
+      { id: stored.id, offset: 1 },
+      context,
+    ))).toEqual([])
   } finally {
     database.close()
   }

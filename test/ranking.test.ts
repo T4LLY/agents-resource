@@ -276,6 +276,61 @@ test("like searches self plus direct parent/children, excludes seed and sibling 
   }
 })
 
+test("like returns fixed pages of 10 after ranking and Resource deduplication", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    storeMarkdown(database, "page-seed000", selfSpace("A"), "# Seed\nalpha seed\n")
+    for (let index = 0; index < 12; index += 1) {
+      storeMarkdown(
+        database,
+        `page-candidate${String(index).padStart(2, "0")}`,
+        selfSpace("A"),
+        `# Candidate ${index}\nalpha candidate\n`,
+      )
+    }
+
+    const first = await findSimilarResources(
+      database,
+      "A",
+      { id: "page-seed000" },
+      dependencies,
+    )
+    const second = await findSimilarResources(
+      database,
+      "A",
+      { id: "page-seed000", offset: 10 },
+      dependencies,
+    )
+    const shifted = await findSimilarResources(
+      database,
+      "A",
+      { id: "page-seed000", offset: 1 },
+      dependencies,
+    )
+
+    expect(first).toHaveLength(10)
+    expect(second).toHaveLength(2)
+    expect(shifted).toHaveLength(10)
+    expect(shifted[0]!.id).toBe(first[1]!.id)
+    expect(new Set([...first, ...second].map(({ id }) => id)).size).toBe(12)
+    expect(first.every(({ id }) => second.every((hit) => hit.id !== id))).toBe(true)
+    expect(await findSimilarResources(
+      database,
+      "A",
+      { id: "page-seed000", offset: 12 },
+      dependencies,
+    )).toEqual([])
+    await expect(findSimilarResources(
+      database,
+      "A",
+      { id: "page-seed000", offset: -1 },
+      dependencies,
+    )).rejects.toThrow("offset")
+  } finally {
+    database.close()
+  }
+})
+
 test("section like compares Section embeddings and returns the best Section per Resource", async () => {
   const database = openResourceDatabase(":memory:")
   try {

@@ -25,7 +25,10 @@ export interface LikeDependencies {
 export interface LikeInput {
   readonly id: string
   readonly section?: number
+  readonly offset?: number
 }
+
+const LIKE_PAGE_SIZE = 10
 
 export interface LikeHit {
   readonly id: string
@@ -85,6 +88,10 @@ export async function findSimilarResources(
   if (input.section !== undefined && (!Number.isInteger(input.section) || input.section < 0)) {
     throw new RangeError("section must be a non-negative integer")
   }
+  const offset = input.offset ?? 0
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw new RangeError("offset must be a non-negative integer")
+  }
 
   // Authorize the seed before reading its body or Section text.
   const seed = readAuthorizedResourceVersion(database, callerSessionID, input.id)
@@ -142,5 +149,5 @@ export async function findSimilarResources(
     )
   }
 
-  return Object.freeze(hits)
+  return Object.freeze(hits.slice(offset, offset + LIKE_PAGE_SIZE))
 }
