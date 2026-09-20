@@ -86,7 +86,12 @@ Each hit SHALL expose the Resource id, current version, and `tokens`. When a hit
 
 `id` and `scope` SHALL be mutually exclusive. In this form, the current version of that authorized Markdown Resource SHALL be the complete search space, and ranked retrieval SHALL return matching section candidates rather than Resource candidates.
 
-Each hit SHALL use the zero-based section index as its public reference and SHALL expose that section's `tokens`. Because JSON versions have no sections, single-Resource section query on JSON SHALL fail rather than inventing sections. Query hits SHALL NOT expose MIME.
+Each hit SHALL use the zero-based section index as its public reference and SHALL expose that section's `tokens`. Because JSON versions have no sections, single-Resource section query on JSON SHALL fail rather than inventing sections. A Markdown version with no extracted heading-derived sections SHALL remain a valid single-Resource query target and SHALL return an empty hit array rather than inventing a whole-document section. Query hits SHALL NOT expose MIME.
+
+#### Scenario: Query headingless Markdown
+- **WHEN** `query` is given a Markdown Resource whose current version has no extracted heading-derived sections
+- **THEN** the result contains an empty hit array
+- **AND** no synthetic whole-document section is created
 
 #### Scenario: Query one large Markdown Resource
 - **WHEN** `query` is given Markdown Resource R and asks for `authorization design`
