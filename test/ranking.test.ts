@@ -4,6 +4,7 @@ import { edgeSpace, selfSpace } from "../src/auth/space.js"
 import { extractMarkdownSections } from "../src/document/markdown.js"
 import type { Model2VecModel } from "../src/resource/semantic-id/model2vec.js"
 import { indexCurrentResourceVersion } from "../src/resource/version.js"
+import { findLexicalCandidates } from "../src/search/lexical.js"
 import { findSimilarResources } from "../src/search/like.js"
 import { queryResources } from "../src/search/query.js"
 import { reciprocalRankFusion } from "../src/search/rank.js"
@@ -184,6 +185,32 @@ test("scoped query searches only the authorized selected Space and keeps JSON le
     )
     expect(hits.every((hit) => !("id" in hit) || hit.id !== "self-alpha000")).toBe(true)
     expect(hits.every((hit) => !("id" in hit) || hit.id !== "sibling-alpha000")).toBe(true)
+  } finally {
+    database.close()
+  }
+})
+
+test("query treats user text as literal input rather than FTS5 syntax", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    storeMarkdown(
+      database,
+      "literal-fts-query000",
+      selfSpace("A"),
+      "# Error\nerror: something AND (quoted)\n",
+    )
+
+    const spaceID = ensureResourceSpace(database, selfSpace("A"))
+    for (const query of [
+      "error: something",
+      "error AND",
+      "(quoted)",
+      '"error',
+      "error^",
+    ]) {
+      expect(findLexicalCandidates(database, spaceID, query).length).toBeGreaterThan(0)
+    }
+    expect(findLexicalCandidates(database, spaceID, "   ")).toEqual([])
   } finally {
     database.close()
   }

@@ -14,6 +14,17 @@ function nonEmptyQuery(query: string): string {
   return query
 }
 
+function quoteFtsPhrase(value: string): string {
+  return `"${value.replaceAll('"', '""')}"`
+}
+
+/** Treat Tool query text as literal lexical input, never as FTS5 query syntax. */
+function literalFtsQuery(query: string): string {
+  const chunks = Array.from(nonEmptyQuery(query).matchAll(/\S+/gu), ({ 0: chunk }) => chunk)
+  if (chunks.length === 0) return '""'
+  return chunks.map(quoteFtsPhrase).join(" ")
+}
+
 interface CandidateRow {
   readonly index_unit_id: number | bigint
   readonly resource_id: string
@@ -74,7 +85,7 @@ export function findLexicalCandidates(
   resourceID?: string,
 ): readonly RankedIndexCandidate[] {
   positiveInteger(spaceID, "spaceID")
-  const search = nonEmptyQuery(query)
+  const search = literalFtsQuery(query)
 
   const rows = (resourceID === undefined
     ? database

@@ -8,21 +8,28 @@ export interface MarkdownLiteralHit {
 
 interface FoldedSource {
   readonly text: string
-  readonly boundaryToCharacter: ReadonlyMap<number, number>
+  readonly startBoundaryToCharacter: ReadonlyMap<number, number>
+  readonly endBoundaryToCharacter: ReadonlyMap<number, number>
 }
 
 function foldText(source: string): FoldedSource {
   let text = ""
   let characterOffset = 0
-  const boundaryToCharacter = new Map<number, number>([[0, 0]])
+  const startBoundaryToCharacter = new Map<number, number>([[0, 0]])
+  const endBoundaryToCharacter = new Map<number, number>()
 
   for (const character of source) {
-    text += character.toLowerCase()
+    const folded = character.toLowerCase()
+    const foldedStart = text.length
+    text += folded
     characterOffset += 1
-    boundaryToCharacter.set(text.length, characterOffset)
+    startBoundaryToCharacter.set(text.length, characterOffset)
+    for (let boundary = foldedStart + 1; boundary <= text.length; boundary += 1) {
+      endBoundaryToCharacter.set(boundary, characterOffset)
+    }
   }
 
-  return { text, boundaryToCharacter }
+  return { text, startBoundaryToCharacter, endBoundaryToCharacter }
 }
 
 function foldQuery(query: string): string {
@@ -82,8 +89,8 @@ export function searchMarkdownLiteral(
     const match = folded.text.indexOf(needle, cursor)
     if (match < 0) break
 
-    const startCharacter = folded.boundaryToCharacter.get(match)
-    const endCharacter = folded.boundaryToCharacter.get(match + needle.length)
+    const startCharacter = folded.startBoundaryToCharacter.get(match)
+    const endCharacter = folded.endBoundaryToCharacter.get(match + needle.length)
     if (startCharacter !== undefined && endCharacter !== undefined) {
       const byteOffset = utf8ByteOffset(source, startCharacter)
       const section = sectionAtByteOffset(sections, byteOffset)

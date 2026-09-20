@@ -36,7 +36,7 @@ test("Houbridge token normalization and quality golden cases match", () => {
   expect(normalizedTokenText("▁ĠGraph")).toEqual({ value: "Graph", continuation: false })
   expect(normalizedTokenText("##node")).toEqual({ value: "node", continuation: true })
 
-  for (const token of ["", "##node", "123", "0xdead", "café", "_", "\x01node", "a1f"]) {
+  for (const token of ["", "##node", "123", "0xdead", "café", "_", "\x01node", "\x7fnode", "a1f"]) {
     expect(isUsableSemanticToken(token)).toBe(false)
   }
   for (const token of ["node", "graph_2", "python", "shader pass"]) {

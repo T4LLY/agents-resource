@@ -119,6 +119,19 @@ test("Markdown get sections, slices, lines, info, and literal search use persist
   }
 })
 
+test("Markdown literal search preserves offsets across lowercase expansion", () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const id = "test-resource-id004"
+    storeFixture(database, id, "İstanbul", "text/markdown")
+    expect(searchResource(database, "A", id, "i", countTokens)).toEqual([
+      { offset: 0, line: 1 },
+    ])
+  } finally {
+    database.close()
+  }
+})
+
 test("Unicode slice counts characters rather than UTF-8 bytes", () => {
   const database = openResourceDatabase(":memory:")
   try {

@@ -47,7 +47,7 @@ export function isUsableSemanticToken(token: string): boolean {
   if (NUMERIC_LITERAL.test(value)) return false
   for (const char of value) {
     const code = char.codePointAt(0)!
-    if (code > 127 || code < 32) return false
+    if (code >= 127 || code < 32) return false
   }
   if (!/[a-z]/iu.test(value)) return false
   const lower = value.toLowerCase()

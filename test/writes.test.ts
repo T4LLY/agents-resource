@@ -105,6 +105,33 @@ test("apply appends one immutable Version, reclassifies content, and replaces cu
   }
 })
 
+test("apply rejects empty, non-patch, and no-op diffs without creating a Version", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const dependencies = writeDependencies()
+    const stored = await storeResource(
+      database,
+      "A",
+      { scope: "self", content: "# Alpha\noriginal\n" },
+      dependencies,
+    )
+
+    for (const diff of [
+      "",
+      "please change original to changed",
+      "@@ -1,1 +1,1 @@\n # Alpha\n",
+    ]) {
+      await expect(
+        applyResourceDiff(database, "A", { id: stored.id, diff }, dependencies),
+      ).rejects.toThrow()
+      expect(getResourceRecord(database, stored.id)?.currentVersion).toBe(1)
+      expect(getResourceVersionRecord(database, stored.id, 2)).toBeUndefined()
+    }
+  } finally {
+    database.close()
+  }
+})
+
 test("apply failure leaves current Version, allocation, and searchable membership unchanged", async () => {
   const database = openResourceDatabase(":memory:")
   try {

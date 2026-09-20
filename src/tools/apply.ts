@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 
 import type { Database } from "bun:sqlite"
-import { applyPatch } from "diff"
+import { applyPatch, parsePatch } from "diff"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 
@@ -72,9 +72,17 @@ export async function applyResourceDiff(
 ): Promise<ApplyResourceResult> {
   const selected = readAuthorizedResourceVersion(database, callerSessionID, input.id)
   const patch = await resolveDiff(input)
+  const parsed = parsePatch(patch)
+  if (!parsed.some(({ hunks }) => hunks.length > 0)) {
+    throw new TypeError("diff must contain at least one unified diff hunk")
+  }
+
   const patched = applyPatch(selected.version.body, patch)
   if (patched === false) {
     throw new Error("Unified diff does not apply cleanly to the current Resource version")
+  }
+  if (patched === selected.version.body) {
+    throw new Error("Unified diff must change the current Resource version")
   }
 
   const prepared = prepareResourceVersionContent(patched, dependencies.countTokens)
@@ -137,12 +145,12 @@ export function createApplyResourceTool(
     description: "Apply one unified diff to the current Resource version.",
     args: Object.freeze({
       id: Object.freeze({ type: "string" as const, minLength: 1 }),
-      diff: Object.freeze({ type: "string" as const, optional: true }),
+      diff: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
       file: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
     }),
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       const id = requireString(args, "id")
-      const diff = optionalString(args, "diff", { allowEmpty: true })
+      const diff = optionalString(args, "diff")
       const file = optionalString(args, "file")
       const result = await runAbortable(context, () =>
         applyResourceDiff(
