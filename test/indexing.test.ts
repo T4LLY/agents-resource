@@ -12,7 +12,8 @@ import {
   insertResourceVersionRecord,
   listIndexUnitRecords,
 } from "../src/storage/repository.js"
-import type { MarkdownFragmenter } from "../src/search/fragment.js"
+import { INDEX_UNIT_KIND, type MarkdownFragmenter } from "../src/search/fragment.js"
+import { encodeSemanticText, findSemanticCandidates } from "../src/search/semantic.js"
 
 const countTokens = (source: string): number => Array.from(source).length
 
@@ -213,6 +214,31 @@ test("JSON gets lexical current-Version membership but no semantic vector rows",
     expect(count(database, "search_fts")).toBe(1)
     expect(count(database, "search_vec")).toBe(0)
     expect(count(database, "embedding_cache")).toBe(0)
+  } finally {
+    database.close()
+  }
+})
+
+test("stale vector rows cannot consume current semantic candidate slots", () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const id = createMarkdownFixture(database)
+    const embeddingModel = model()
+    indexCurrentResourceVersion(database, id, embeddingModel, { fragmenter })
+
+    const spaceID = ensureResourceSpace(database, selfSpace("A"))
+    const queryEmbedding = encodeSemanticText(embeddingModel, "stale-vector-probe")
+    database
+      .query(
+        `INSERT INTO search_vec(index_unit_id, space_id, unit_kind, embedding)
+         VALUES (?, ?, ?, vec_f32(?))`,
+      )
+      .run(999_999, spaceID, INDEX_UNIT_KIND.section, queryEmbedding)
+
+    expect(findSemanticCandidates(database, spaceID, queryEmbedding)).toHaveLength(6)
+    expect(
+      findSemanticCandidates(database, spaceID, queryEmbedding, INDEX_UNIT_KIND.section),
+    ).toHaveLength(2)
   } finally {
     database.close()
   }

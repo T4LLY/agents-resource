@@ -189,7 +189,7 @@ function semanticCandidate(row: SemanticCandidateRow): SemanticIndexCandidate {
   })
 }
 
-function semanticRowCount(
+function semanticVectorRowCount(
   database: Database,
   spaceID: number,
   kind?: IndexUnitKind,
@@ -198,21 +198,16 @@ function semanticRowCount(
     ? database
         .query(
           `SELECT count(*) AS count
-           FROM index_units
-           JOIN resources ON resources.id = index_units.resource_id
-           WHERE index_units.space_id = ?
-             AND index_units.unit_kind <> 'json'
-             AND resources.current_version = index_units.version`,
+           FROM search_vec
+           WHERE space_id = ?`,
         )
         .get(spaceID)
     : database
         .query(
           `SELECT count(*) AS count
-           FROM index_units
-           JOIN resources ON resources.id = index_units.resource_id
-           WHERE index_units.space_id = ?
-             AND index_units.unit_kind = ?
-             AND resources.current_version = index_units.version`,
+           FROM search_vec
+           WHERE space_id = ?
+             AND unit_kind = ?`,
         )
         .get(spaceID, kind)) as { readonly count: number | bigint } | null
   if (row === null) return 0
@@ -225,8 +220,9 @@ function semanticRowCount(
 
 /**
  * Retrieve every semantic candidate from one already-authorized Space. Using k
- * equal to the filtered row count avoids introducing an unspecified v1 public
- * candidate limit while keeping nearest-neighbor work inside sqlite-vec.
+ * equal to the vec0 partition row count avoids introducing an unspecified v1
+ * public candidate limit and prevents stale vector rows from consuming slots
+ * before relational joins discard them.
  */
 export function findSemanticCandidates(
   database: Database,
@@ -240,7 +236,7 @@ export function findSemanticCandidates(
       `Semantic query requires ${POTION_CODE_EMBEDDING_DIMENSIONS} dimensions`,
     )
   }
-  const count = semanticRowCount(database, spaceID, kind)
+  const count = semanticVectorRowCount(database, spaceID, kind)
   if (count === 0) return Object.freeze([])
 
   const rows = (kind === undefined
