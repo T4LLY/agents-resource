@@ -1,8 +1,9 @@
 import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
-
+import type { SessionTopology } from "../auth/authorize.js"
 import { jsonResult, optionalInteger, requireString, throwIfAborted } from "./arguments.js"
+import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import { RESOURCE_MIME, type TokenCounter } from "../resource/model.js"
 import { readAuthorizedResourceVersion } from "../resource/version.js"
@@ -12,16 +13,23 @@ import { listResourceSectionRecords } from "../storage/repository.js"
 
 export type ResourceSearchHit = MarkdownLiteralHit | JsonStructuralHit
 
-export function searchResource(
+export async function searchResource(
   database: Database,
   callerSessionID: string,
   id: string,
   query: string,
   countTokens: TokenCounter,
+  topology: SessionTopology,
   version?: number,
-): readonly ResourceSearchHit[] {
+): Promise<readonly ResourceSearchHit[]> {
   if (query.length === 0) throw new TypeError("search query must be non-empty")
-  const selected = readAuthorizedResourceVersion(database, callerSessionID, id, version)
+  const selected = await readAuthorizedResourceVersion(
+    database,
+    callerSessionID,
+    id,
+    topology,
+    version,
+  )
 
   if (selected.version.mime === RESOURCE_MIME.json) {
     return searchJsonStructural(selected.version.body, query, countTokens, 10)
@@ -35,10 +43,10 @@ export function searchResource(
   return searchMarkdownLiteral(selected.version.body, query, sections, 10)
 }
 
-
 export function createSearchResourceTool(
-  database: Database,
+  database: ResourceToolDatabase,
   countTokens: TokenCounter,
+  topology: SessionTopology,
 ): ResourceToolDefinition {
   return Object.freeze({
     description: "Search one authorized Resource using Markdown literal or JSON structural search.",
@@ -50,12 +58,13 @@ export function createSearchResourceTool(
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       throwIfAborted(context)
       return jsonResult(
-        searchResource(
-          database,
+        await searchResource(
+          resolveResourceToolDatabase(database, context),
           context.sessionID,
           requireString(args, "id"),
           requireString(args, "query"),
           countTokens,
+          topology,
           optionalInteger(args, "version", 1),
         ),
       )

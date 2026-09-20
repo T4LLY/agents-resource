@@ -225,11 +225,11 @@ test("diff compares explicit immutable Versions of the same Resource", async () 
       dependencies,
     )
 
-    const output = diffResourceVersions(database, "A", {
+    const output = await diffResourceVersions(database, "A", {
       id: stored.id,
       from_version: 1,
       to_version: 2,
-    })
+    }, topology)
     expect(output).toContain("-one")
     expect(output).toContain("+two")
   } finally {

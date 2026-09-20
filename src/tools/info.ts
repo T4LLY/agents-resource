@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
+import type { SessionTopology } from "../auth/authorize.js"
 import { jsonResult, optionalInteger, requireString, throwIfAborted } from "./arguments.js"
+import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import type { ResourceMime } from "../resource/model.js"
 import {
@@ -19,13 +21,20 @@ export interface ResourceInfoResult {
   readonly lines: number
 }
 
-export function getResourceInfo(
+export async function getResourceInfo(
   database: Database,
   callerSessionID: string,
   id: string,
+  topology: SessionTopology,
   version?: number,
-): ResourceInfoResult {
-  const selected = readAuthorizedResourceVersion(database, callerSessionID, id, version)
+): Promise<ResourceInfoResult> {
+  const selected = await readAuthorizedResourceVersion(
+    database,
+    callerSessionID,
+    id,
+    topology,
+    version,
+  )
   return Object.freeze({
     id: selected.resource.id,
     version: selected.version.version,
@@ -37,21 +46,24 @@ export function getResourceInfo(
   })
 }
 
-
-export function createInfoResourceTool(database: Database): ResourceToolDefinition {
+export function createInfoResourceTool(
+  database: ResourceToolDatabase,
+  topology: SessionTopology,
+): ResourceToolDefinition {
   return Object.freeze({
     description: "Inspect current or historical Resource metadata.",
     args: Object.freeze({
       id: Object.freeze({ type: "string" as const, minLength: 1 }),
       version: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 1 }),
     }),
-    execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
+    async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       throwIfAborted(context)
       return jsonResult(
-        getResourceInfo(
-          database,
+        await getResourceInfo(
+          resolveResourceToolDatabase(database, context),
           context.sessionID,
           requireString(args, "id"),
+          topology,
           optionalInteger(args, "version", 1),
         ),
       )

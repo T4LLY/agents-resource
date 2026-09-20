@@ -94,7 +94,12 @@ export async function findSimilarResources(
   }
 
   // Authorize the seed before reading its body or Section text.
-  const seed = readAuthorizedResourceVersion(database, callerSessionID, input.id)
+  const seed = await readAuthorizedResourceVersion(
+    database,
+    callerSessionID,
+    input.id,
+    dependencies.topology,
+  )
   if (seed.version.mime !== RESOURCE_MIME.markdown) {
     throw new TypeError("like is valid only for Markdown Resources")
   }

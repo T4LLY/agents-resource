@@ -76,13 +76,43 @@ test("scope authorization rejects siblings and non-direct descendants", async ()
   ).rejects.toBeInstanceOf(ResourceAuthorizationError)
 })
 
-test("known canonical spaces do not bypass caller authorization", () => {
-  expect(() => assertSpaceAccessible("A", selfSpace("B"))).toThrow(ResourceAuthorizationError)
-  expect(() => assertSpaceAccessible("C", edgeSpace("A", "B"))).toThrow(
+test("known canonical spaces do not bypass caller authorization", async () => {
+  await expect(assertSpaceAccessible("A", selfSpace("B"), topology)).rejects.toBeInstanceOf(
     ResourceAuthorizationError,
   )
-  expect(() => assertSpaceAccessible("A", edgeSpace("A", "B"))).not.toThrow()
-  expect(() => assertSpaceAccessible("B", edgeSpace("A", "B"))).not.toThrow()
+  await expect(assertSpaceAccessible("C", edgeSpace("A", "B"), topology)).rejects.toBeInstanceOf(
+    ResourceAuthorizationError,
+  )
+  await expect(assertSpaceAccessible("A", edgeSpace("A", "B"), topology)).resolves.toBeUndefined()
+  await expect(assertSpaceAccessible("B", edgeSpace("A", "B"), topology)).resolves.toBeUndefined()
+})
+
+test("Session id reuse preserves self identity while edge reuse requires current topology", async () => {
+  let parentID: string | undefined = "A"
+  const reusedTopology: SessionTopology = {
+    async get(sessionID) {
+      return sessionID === "B" && parentID !== undefined
+        ? { id: "B", parentID }
+        : { id: sessionID }
+    },
+    async children(sessionID) {
+      return sessionID === parentID
+        ? [{ id: "B", parentID: sessionID }]
+        : []
+    },
+  }
+
+  await expect(assertSpaceAccessible("B", selfSpace("B"), reusedTopology)).resolves.toBeUndefined()
+  await expect(assertSpaceAccessible("B", edgeSpace("A", "B"), reusedTopology)).resolves.toBeUndefined()
+
+  parentID = "C"
+  await expect(assertSpaceAccessible("B", selfSpace("B"), reusedTopology)).resolves.toBeUndefined()
+  await expect(assertSpaceAccessible("B", edgeSpace("A", "B"), reusedTopology)).rejects.toBeInstanceOf(
+    ResourceAuthorizationError,
+  )
+
+  parentID = "A"
+  await expect(assertSpaceAccessible("B", edgeSpace("A", "B"), reusedTopology)).resolves.toBeUndefined()
 })
 
 test("classification preserves JSON object-array versus Markdown scalar rule", () => {

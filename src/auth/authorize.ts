@@ -65,11 +65,19 @@ export async function authorizeScope(
   }
 }
 
-/** Authorize a canonical persisted space before any Resource body is read. */
-export function assertSpaceAccessible(
+/**
+ * Authorize one persisted canonical space against current topology.
+ *
+ * Self space identity intentionally follows only Session id so explicitly
+ * reusing a Session id in the same workspace restores that logical Agent's
+ * Resources. Edge identity is also reusable, but only while the same direct
+ * parent/child relationship currently exists.
+ */
+export async function assertSpaceAccessible(
   callerSessionID: string,
   space: ResourceSpace,
-): void {
+  topology: SessionTopology,
+): Promise<void> {
   const caller = requireCallerSessionID(callerSessionID)
 
   if (space.kind === "self") {
@@ -77,7 +85,22 @@ export function assertSpaceAccessible(
     return
   }
 
-  if (space.parentSessionID !== caller && space.childSessionID !== caller) {
-    throw new ResourceAuthorizationError()
+  if (space.parentSessionID === caller) {
+    const children = await topology.children(caller)
+    const child = children.find(({ id }) => id === space.childSessionID)
+    if (child === undefined || child.parentID !== caller) {
+      throw new ResourceAuthorizationError("Persisted edge is not a current direct child edge")
+    }
+    return
   }
+
+  if (space.childSessionID === caller) {
+    const child = await topology.get(caller)
+    if (child.id !== caller || child.parentID !== space.parentSessionID) {
+      throw new ResourceAuthorizationError("Persisted edge is not the caller's current parent edge")
+    }
+    return
+  }
+
+  throw new ResourceAuthorizationError()
 }

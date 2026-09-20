@@ -10,6 +10,8 @@ Define the trust boundary, Agent topology, scope model, and dependency boundarie
 
 The system SHALL use the current OpenCode `sessionID` as Agent identity and the OpenCode `parentID` relationship as the source of direct parent/child topology.
 
+Within one workspace-local Resource database, a `sessionID` SHALL identify one logical self Resource namespace. If OpenCode later reuses the same `sessionID` in that workspace, the new Session SHALL address the same self Resource namespace; the Resource system SHALL NOT add a Session-incarnation identity solely to prevent that reuse.
+
 The system SHALL NOT introduce a second public Agent id namespace for normal Resource operations.
 
 #### Scenario: Child Agent uses a Resource tool
@@ -204,6 +206,8 @@ The internal space model SHALL distinguish:
 
 `parent` as seen by a child and `child` as seen by its direct parent SHALL resolve to the same canonical edge space. The database SHALL NOT persist `parent` and `child` as two different identities for the same edge.
 
+An existing edge space MAY be reused when the same ordered parent and child Session ids appear again, but access to a persisted edge Resource SHALL revalidate that the same direct parent/child relationship exists in current OpenCode topology. Reusing only the child Session id under a different parent SHALL NOT make the previous edge accessible.
+
 #### Scenario: Both sides address one edge
 - **WHEN** parent A addresses scope `child` for B
 - **AND** child B addresses scope `parent`
@@ -222,18 +226,25 @@ Search and ranking APIs SHALL receive an already-authorized search-space constra
 - **THEN** authorization first resolves the one eligible edge space
 - **AND** lexical and semantic retrieval are constrained to that edge space before candidate ranking
 
-### Requirement: Keep one SQLite Resource database in v1
+### Requirement: Keep one workspace-local SQLite Resource database in v1
 
-The v1 implementation SHALL use one SQLite Resource database for Resource spaces, Resources, immutable versions, persisted Markdown sections, lexical indexing metadata, semantic vectors, embedding cache state, and semantic-id allocation state.
+The v1 implementation SHALL use one SQLite Resource database per OpenCode worktree for Resource spaces, Resources, immutable versions, persisted Markdown sections, lexical indexing metadata, semantic vectors, embedding cache state, and semantic-id allocation state.
 
-Separate SQLite databases SHALL NOT be created per Agent or per parent/child edge. Privacy boundaries SHALL be represented by Resource-space identity and enforced by authorization before data access.
+The canonical database location SHALL be `<worktree>/.agentresource/resources.db`. The OpenCode host-provided `worktree` SHALL be a non-empty absolute path and define the workspace root; the implementation SHALL NOT derive this path from the process current working directory or from a nested invocation directory. If a Tool invocation cannot provide a non-empty worktree root, workspace-local Resource storage SHALL fail closed rather than silently selecting another database.
 
-Using one database SHALL NOT create a public `all` scope or a globally searchable memory surface.
+Separate SQLite databases SHALL NOT be created per Agent or per parent/child edge inside one worktree. Different worktrees SHALL use different `.agentresource/resources.db` files, so Session-id equality does not merge Resource namespaces across worktrees. Privacy boundaries inside one workspace database SHALL be represented by Resource-space identity and enforced by authorization before data access.
+
+Using one database per worktree SHALL NOT create a public `all` scope or a globally searchable memory surface.
 
 #### Scenario: Like spans authorized local spaces
 - **WHEN** `like` considers the caller's self space, direct-parent edge, and direct-child edges
-- **THEN** those spaces can be queried from one database under one authorization-derived eligible-space set
+- **THEN** those spaces can be queried from one workspace database under one authorization-derived eligible-space set
 - **AND** inaccessible spaces remain ineligible
+
+#### Scenario: Same Session id is used in another worktree
+- **WHEN** two OpenCode worktrees contain Sessions with the same Session id
+- **THEN** each Session addresses only its own worktree's `.agentresource/resources.db`
+- **AND** Resource namespaces are not merged across those worktrees
 
 ### Requirement: Use sqlite-vec for v1 semantic vector search
 

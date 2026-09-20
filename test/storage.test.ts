@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import {
   openResourceDatabase,
+  workspaceResourceDatabasePath,
+  WorkspaceResourceDatabases,
   withImmediateTransaction,
 } from "../src/storage/database.ts"
 import { RESOURCE_SCHEMA_VERSION } from "../src/storage/schema.ts"
@@ -117,5 +122,24 @@ test("BEGIN IMMEDIATE helper commits on success and rolls back on failure", () =
     expect(rows).toEqual([{ self_session_id: "session-committed" }])
   } finally {
     database.close()
+  }
+})
+
+
+test("workspace Resource storage is rooted at .agentresource and reused per worktree", () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-resource-workspace-"))
+  const databases = new WorkspaceResourceDatabases()
+  try {
+    const expected = join(root, ".agentresource", "resources.db")
+    expect(workspaceResourceDatabasePath(root)).toBe(expected)
+    const first = databases.get(root)
+    const second = databases.get(root)
+    expect(second).toBe(first)
+    expect(first.query("PRAGMA user_version").get()).toEqual({
+      user_version: RESOURCE_SCHEMA_VERSION,
+    })
+  } finally {
+    databases.close()
+    rmSync(root, { recursive: true, force: true })
   }
 })

@@ -3,6 +3,7 @@ import type { Database } from "bun:sqlite"
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 
 import { jsonResult, optionalInteger, requireString, runAbortable } from "./arguments.js"
+import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import {
   findSimilarResources,
@@ -25,7 +26,7 @@ export function likeResource(
 
 
 export function createLikeResourceTool(
-  database: Database,
+  database: ResourceToolDatabase,
   dependencies: LikeDependencies,
 ): ResourceToolDefinition {
   return Object.freeze({
@@ -40,7 +41,7 @@ export function createLikeResourceTool(
       const offset = optionalInteger(args, "offset", 0)
       const result = await runAbortable(context, () =>
         likeResource(
-          database,
+          resolveResourceToolDatabase(database, context),
           context.sessionID,
           {
             id: requireString(args, "id"),

@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite"
 
-import { assertSpaceAccessible } from "../auth/authorize.js"
+import { assertSpaceAccessible, type SessionTopology } from "../auth/authorize.js"
 import { extractMarkdownSections, type ExtractedMarkdownSection } from "../document/markdown.js"
 import {
   deleteIndexUnitRecordsForResource,
@@ -72,16 +72,17 @@ export interface AuthorizedResourceVersion {
 }
 
 /** Resolve scope authorization before reading an immutable version body. */
-export function readAuthorizedResourceVersion(
+export async function readAuthorizedResourceVersion(
   database: Database,
   callerSessionID: string,
   resourceID: string,
+  topology: SessionTopology,
   version?: number,
-): AuthorizedResourceVersion {
+): Promise<AuthorizedResourceVersion> {
   const resource = getResourceRecord(database, resourceID)
   if (resource === undefined) throw new Error("Resource not found")
 
-  assertSpaceAccessible(callerSessionID, resource.space)
+  await assertSpaceAccessible(callerSessionID, resource.space, topology)
   const targetVersion = selectedVersion(version, resource.currentVersion)
   const record = getResourceVersionRecord(database, resourceID, targetVersion)
   if (record === undefined) throw new Error("Resource version not found")

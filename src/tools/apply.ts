@@ -6,7 +6,9 @@ import { applyPatch, parsePatch } from "diff"
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 
 import { jsonResult, optionalString, requireString, runAbortable } from "./arguments.js"
+import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
+import type { SessionTopology } from "../auth/authorize.js"
 import type { TokenCounter } from "../resource/model.js"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
 import {
@@ -33,6 +35,7 @@ export interface ApplyResourceInput {
 }
 
 export interface ApplyResourceDependencies {
+  readonly topology: SessionTopology
   readonly countTokens: TokenCounter
   readonly model: Model2VecModel
   readonly fragmenter?: MarkdownFragmenter
@@ -70,7 +73,12 @@ export async function applyResourceDiff(
   input: ApplyResourceInput,
   dependencies: ApplyResourceDependencies,
 ): Promise<ApplyResourceResult> {
-  const selected = readAuthorizedResourceVersion(database, callerSessionID, input.id)
+  const selected = await readAuthorizedResourceVersion(
+    database,
+    callerSessionID,
+    input.id,
+    dependencies.topology,
+  )
   const patch = await resolveDiff(input)
   const parsed = parsePatch(patch)
   if (!parsed.some(({ hunks }) => hunks.length > 0)) {
@@ -138,7 +146,7 @@ export async function applyResourceDiff(
 
 
 export function createApplyResourceTool(
-  database: Database,
+  database: ResourceToolDatabase,
   dependencies: ApplyResourceDependencies,
 ): ResourceToolDefinition {
   return Object.freeze({
@@ -154,7 +162,7 @@ export function createApplyResourceTool(
       const file = optionalString(args, "file")
       const result = await runAbortable(context, () =>
         applyResourceDiff(
-          database,
+          resolveResourceToolDatabase(database, context),
           context.sessionID,
           {
             id,

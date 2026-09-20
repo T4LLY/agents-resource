@@ -3,6 +3,7 @@ import type { Database } from "bun:sqlite"
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 
 import { jsonResult, optionalString, requireString, runAbortable } from "./arguments.js"
+import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import {
   queryResources,
@@ -31,7 +32,7 @@ export function queryResource(
 
 
 export function createQueryResourceTool(
-  database: Database,
+  database: ResourceToolDatabase,
   dependencies: QueryDependencies,
 ): ResourceToolDefinition {
   return Object.freeze({
@@ -74,7 +75,12 @@ export function createQueryResourceTool(
         }
       }
       const result = await runAbortable(context, () =>
-        queryResource(database, context.sessionID, input, dependencies),
+        queryResource(
+          resolveResourceToolDatabase(database, context),
+          context.sessionID,
+          input,
+          dependencies,
+        ),
       )
       return jsonResult(result)
     },

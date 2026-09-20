@@ -5,6 +5,7 @@ import type { Database } from "bun:sqlite"
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 
 import { jsonResult, optionalString, requireString, runAbortable } from "./arguments.js"
+import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import {
   authorizeScope,
@@ -136,7 +137,7 @@ export async function storeResource(
 
 
 export function createStoreResourceTool(
-  database: Database,
+  database: ResourceToolDatabase,
   dependencies: StoreResourceDependencies,
 ): ResourceToolDefinition {
   return Object.freeze({
@@ -157,7 +158,7 @@ export function createStoreResourceTool(
       const file = optionalString(args, "file")
       const result = await runAbortable(context, () =>
         storeResource(
-          database,
+          resolveResourceToolDatabase(database, context),
           context.sessionID,
           {
             scope,

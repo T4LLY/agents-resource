@@ -1,7 +1,9 @@
 import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
+import type { SessionTopology } from "../auth/authorize.js"
 import { optionalInteger, optionalString, requireString, throwIfAborted } from "./arguments.js"
+import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import { sliceUtf8ByteRange } from "../document/markdown.js"
 import { RESOURCE_MIME } from "../resource/model.js"
@@ -16,19 +18,21 @@ export interface GetResourceInput {
   readonly path?: string
 }
 
-export function getResourceContent(
+export async function getResourceContent(
   database: Database,
   callerSessionID: string,
   input: GetResourceInput,
-): string {
+  topology: SessionTopology,
+): Promise<string> {
   if (input.section !== undefined && input.path !== undefined) {
     throw new TypeError("section and path are mutually exclusive")
   }
 
-  const selected = readAuthorizedResourceVersion(
+  const selected = await readAuthorizedResourceVersion(
     database,
     callerSessionID,
     input.id,
+    topology,
     input.version,
   )
 
@@ -60,8 +64,10 @@ export function getResourceContent(
   return selected.version.body
 }
 
-
-export function createGetResourceTool(database: Database): ResourceToolDefinition {
+export function createGetResourceTool(
+  database: ResourceToolDatabase,
+  topology: SessionTopology,
+): ResourceToolDefinition {
   return Object.freeze({
     description: "Read current or historical Resource content, Markdown Section, or JSON path.",
     args: Object.freeze({
@@ -70,17 +76,22 @@ export function createGetResourceTool(database: Database): ResourceToolDefinitio
       section: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 0 }),
       path: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
     }),
-    execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
+    async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       throwIfAborted(context)
       const version = optionalInteger(args, "version", 1)
       const section = optionalInteger(args, "section", 0)
       const path = optionalString(args, "path")
-      return getResourceContent(database, context.sessionID, {
-        id: requireString(args, "id"),
-        ...(version === undefined ? {} : { version }),
-        ...(section === undefined ? {} : { section }),
-        ...(path === undefined ? {} : { path }),
-      })
+      return getResourceContent(
+        resolveResourceToolDatabase(database, context),
+        context.sessionID,
+        {
+          id: requireString(args, "id"),
+          ...(version === undefined ? {} : { version }),
+          ...(section === undefined ? {} : { section }),
+          ...(path === undefined ? {} : { path }),
+        },
+        topology,
+      )
     },
   })
 }

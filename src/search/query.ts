@@ -175,16 +175,17 @@ async function queryScope(
   return collapseResources(fused)
 }
 
-function queryOneResource(
+async function queryOneResource(
   database: Database,
   callerSessionID: string,
   input: ResourceSectionQueryInput,
   dependencies: QueryDependencies,
-): readonly ResourceSectionQueryHit[] {
-  const selected = readAuthorizedResourceVersion(
+): Promise<readonly ResourceSectionQueryHit[]> {
+  const selected = await readAuthorizedResourceVersion(
     database,
     callerSessionID,
     input.id,
+    dependencies.topology,
   )
   if (selected.version.mime !== RESOURCE_MIME.markdown) {
     throw new TypeError("single-Resource query is valid only for Markdown Resources")
@@ -254,7 +255,7 @@ export async function queryResources(
     if (raw.child_id !== undefined) {
       throw new TypeError("child_id is not valid for single-Resource query")
     }
-    return queryOneResource(
+    return await queryOneResource(
       database,
       callerSessionID,
       { id: raw.id, query: input.query },

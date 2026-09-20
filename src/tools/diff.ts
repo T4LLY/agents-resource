@@ -2,7 +2,9 @@ import type { Database } from "bun:sqlite"
 import { createPatch } from "diff"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
+import type { SessionTopology } from "../auth/authorize.js"
 import { requireInteger, requireString, throwIfAborted } from "./arguments.js"
+import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import { readAuthorizedResourceVersion } from "../resource/version.js"
 
@@ -13,28 +15,33 @@ export interface DiffResourceInput {
 }
 
 /** Compare two explicitly selected immutable Versions of one authorized Resource. */
-export function diffResourceVersions(
+export async function diffResourceVersions(
   database: Database,
   callerSessionID: string,
   input: DiffResourceInput,
-): string {
-  const from = readAuthorizedResourceVersion(
+  topology: SessionTopology,
+): Promise<string> {
+  const from = await readAuthorizedResourceVersion(
     database,
     callerSessionID,
     input.id,
+    topology,
     input.from_version,
   )
-  const to = readAuthorizedResourceVersion(
+  const to = await readAuthorizedResourceVersion(
     database,
     callerSessionID,
     input.id,
+    topology,
     input.to_version,
   )
   return createPatch(input.id, from.version.body, to.version.body)
 }
 
-
-export function createDiffResourceTool(database: Database): ResourceToolDefinition {
+export function createDiffResourceTool(
+  database: ResourceToolDatabase,
+  topology: SessionTopology,
+): ResourceToolDefinition {
   return Object.freeze({
     description: "Compare two immutable versions of one Resource as unified diff text.",
     args: Object.freeze({
@@ -42,13 +49,18 @@ export function createDiffResourceTool(database: Database): ResourceToolDefiniti
       from_version: Object.freeze({ type: "number" as const, integer: true, minimum: 1 }),
       to_version: Object.freeze({ type: "number" as const, integer: true, minimum: 1 }),
     }),
-    execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
+    async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       throwIfAborted(context)
-      return diffResourceVersions(database, context.sessionID, {
-        id: requireString(args, "id"),
-        from_version: requireInteger(args, "from_version", 1),
-        to_version: requireInteger(args, "to_version", 1),
-      })
+      return diffResourceVersions(
+        resolveResourceToolDatabase(database, context),
+        context.sessionID,
+        {
+          id: requireString(args, "id"),
+          from_version: requireInteger(args, "from_version", 1),
+          to_version: requireInteger(args, "to_version", 1),
+        },
+        topology,
+      )
     },
   })
 }

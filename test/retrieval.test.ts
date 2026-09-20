@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test"
 
-import { selfSpace } from "../src/auth/space.js"
+import { edgeSpace, selfSpace } from "../src/auth/space.js"
 import { extractMarkdownSections } from "../src/document/markdown.js"
 import { formatPublicLocalTimestamp } from "../src/resource/version.js"
 import { openResourceDatabase } from "../src/storage/database.js"
@@ -18,6 +18,15 @@ import { listResourceSections } from "../src/tools/sections.js"
 import { sliceResourceContent } from "../src/tools/slice.js"
 
 const countTokens = (source: string): number => Array.from(source).length
+
+const topology = {
+  async get(sessionID: string) {
+    return { id: sessionID }
+  },
+  async children() {
+    return []
+  },
+}
 
 function allocateID(database: ReturnType<typeof openResourceDatabase>, id: string): void {
   database
@@ -67,7 +76,7 @@ test("Markdown sections persist non-overlapping heading ranges", () => {
   expect(sections[1]!.endByte).toBe(sections[2]!.startByte)
 })
 
-test("Markdown get sections, slices, lines, info, and literal search use persisted metadata", () => {
+test("Markdown get sections, slices, lines, info, and literal search use persisted metadata", async () => {
   const database = openResourceDatabase(":memory:")
   try {
     const id = "test-resource-id000"
@@ -79,10 +88,10 @@ test("Markdown get sections, slices, lines, info, and literal search use persist
       sections.map((section) => ({ resourceID: id, version: 1, ...section })),
     )
 
-    expect(getResourceContent(database, "A", { id, section: 1 })).toBe(
+    expect(await getResourceContent(database, "A", { id, section: 1 }, topology)).toBe(
       "## 日本語\r\nalpha alpha\r\n",
     )
-    expect(listResourceSections(database, "A", id)).toEqual({
+    expect(await listResourceSections(database, "A", id, topology)).toEqual({
       section_count: 3,
       sections: sections.map(({ index, path, tokens, lines }) => ({
         index,
@@ -92,7 +101,7 @@ test("Markdown get sections, slices, lines, info, and literal search use persist
       })),
     })
 
-    const hits = searchResource(database, "A", id, "alpha", countTokens)
+    const hits = await searchResource(database, "A", id, "alpha", countTokens, topology)
     expect(hits).toEqual([
       { offset: 2, line: 1, section: 0 },
       { offset: 15, line: 2, section: 0 },
@@ -100,12 +109,12 @@ test("Markdown get sections, slices, lines, info, and literal search use persist
       { offset: 37, line: 4, section: 1 },
     ])
 
-    expect(sliceResourceContent(database, "A", id, 0, 7)).toBe("# Alpha")
-    expect(readResourceLines(database, "A", id, 1, 2)).toBe(
+    expect(await sliceResourceContent(database, "A", id, 0, 7, topology)).toBe("# Alpha")
+    expect(await readResourceLines(database, "A", id, 1, 2, topology)).toBe(
       "Intro ALPHA.\r\n## 日本語\r\n",
     )
 
-    expect(getResourceInfo(database, "A", id)).toEqual({
+    expect(await getResourceInfo(database, "A", id, topology)).toEqual({
       id,
       version: 1,
       mime: "text/markdown",
@@ -119,12 +128,12 @@ test("Markdown get sections, slices, lines, info, and literal search use persist
   }
 })
 
-test("Markdown literal search preserves offsets across lowercase expansion", () => {
+test("Markdown literal search preserves offsets across lowercase expansion", async () => {
   const database = openResourceDatabase(":memory:")
   try {
     const id = "test-resource-id004"
     storeFixture(database, id, "İstanbul", "text/markdown")
-    expect(searchResource(database, "A", id, "i", countTokens)).toEqual([
+    expect(await searchResource(database, "A", id, "i", countTokens, topology)).toEqual([
       { offset: 0, line: 1 },
     ])
   } finally {
@@ -132,40 +141,40 @@ test("Markdown literal search preserves offsets across lowercase expansion", () 
   }
 })
 
-test("Unicode slice counts characters rather than UTF-8 bytes", () => {
+test("Unicode slice counts characters rather than UTF-8 bytes", async () => {
   const database = openResourceDatabase(":memory:")
   try {
     const id = "test-resource-id001"
     storeFixture(database, id, "A😀日本B", "text/markdown")
-    expect(sliceResourceContent(database, "A", id, 1, 3)).toBe("😀日本")
+    expect(await sliceResourceContent(database, "A", id, 1, 3, topology)).toBe("😀日本")
   } finally {
     database.close()
   }
 })
 
-test("JSON structural search returns paths accepted directly by get", () => {
+test("JSON structural search returns paths accepted directly by get", async () => {
   const database = openResourceDatabase(":memory:")
   try {
     const id = "test-resource-id002"
     const source = '{\n  "User Name": {"roles": ["Admin", "author"], "active": true},\n  "count": 12\n}\n'
     storeFixture(database, id, source, "application/json")
 
-    expect(listResourceSections(database, "A", id)).toEqual({
+    expect(await listResourceSections(database, "A", id, topology)).toEqual({
       section_count: 0,
       sections: [],
     })
 
-    expect(searchResource(database, "A", id, "admin", countTokens)).toEqual([
+    expect(await searchResource(database, "A", id, "admin", countTokens, topology)).toEqual([
       { path: '.["User Name"]["roles"][0]', tokens: countTokens('"Admin"') },
     ])
     expect(
-      getResourceContent(database, "A", {
+      await getResourceContent(database, "A", {
         id,
         path: '.["User Name"]["roles"][0]',
-      }),
+      }, topology),
     ).toBe('"Admin"')
 
-    const keyHit = searchResource(database, "A", id, "user name", countTokens)
+    const keyHit = await searchResource(database, "A", id, "user name", countTokens, topology)
     expect(keyHit).toHaveLength(1)
     expect(keyHit[0]).toEqual({
       path: '.["User Name"]',
@@ -176,16 +185,59 @@ test("JSON structural search returns paths accepted directly by get", () => {
   }
 })
 
-test("search is capped at ten hits and authorization precedes retrieval", () => {
+test("search is capped at ten hits and authorization precedes retrieval", async () => {
   const database = openResourceDatabase(":memory:")
   try {
     const id = "test-resource-id003"
     const source = JSON.stringify(Array.from({ length: 12 }, () => "match"))
     storeFixture(database, id, source, "application/json")
 
-    expect(searchResource(database, "A", id, "match", countTokens)).toHaveLength(10)
-    expect(() => getResourceContent(database, "B", { id })).toThrow()
-    expect(() => searchResource(database, "B", id, "match", countTokens)).toThrow()
+    expect(await searchResource(database, "A", id, "match", countTokens, topology)).toHaveLength(10)
+    await expect(getResourceContent(database, "B", { id }, topology)).rejects.toThrow()
+    await expect(searchResource(database, "B", id, "match", countTokens, topology)).rejects.toThrow()
+  } finally {
+    database.close()
+  }
+})
+
+
+test("persisted edge Resources require the same current parent-child topology", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const id = "test-resource-id005"
+    allocateID(database, id)
+    const spaceID = ensureResourceSpace(database, edgeSpace("A", "B"))
+    insertResourceRecord(database, {
+      id,
+      spaceID,
+      createdAt: "2026-09-19T08:00:00.000Z",
+      currentVersion: 1,
+    })
+    insertResourceVersionRecord(database, {
+      resourceID: id,
+      version: 1,
+      body: "# Shared\nedge memory\n",
+      mime: "text/markdown",
+      versionCreatedAt: "2026-09-19T08:01:02.000Z",
+      tokens: 20,
+      lines: 2,
+    })
+
+    let parentID = "A"
+    const mutableTopology = {
+      async get(sessionID: string) {
+        return sessionID === "B" ? { id: "B", parentID } : { id: sessionID }
+      },
+      async children(sessionID: string) {
+        return sessionID === parentID ? [{ id: "B", parentID }] : []
+      },
+    }
+
+    expect(await getResourceContent(database, "B", { id }, mutableTopology)).toContain("edge memory")
+    parentID = "C"
+    await expect(getResourceContent(database, "B", { id }, mutableTopology)).rejects.toThrow()
+    parentID = "A"
+    expect(await getResourceContent(database, "B", { id }, mutableTopology)).toContain("edge memory")
   } finally {
     database.close()
   }
