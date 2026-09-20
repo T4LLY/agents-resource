@@ -211,6 +211,12 @@ interface PreparedIndexUnit {
   readonly embedding?: Float32Array
 }
 
+export interface PreparedResourceVersionIndex {
+  readonly resourceID: string
+  readonly version: number
+  readonly units: readonly PreparedIndexUnit[]
+}
+
 function prepareIndexUnits(
   database: Database,
   model: Model2VecModel,
@@ -235,18 +241,35 @@ function prepareIndexUnits(
   )
 }
 
+/** Prepare deterministic index units and embeddings before taking a Version write lock. */
+export function prepareResourceVersionIndex(
+  database: Database,
+  version: ResourceVersionRecord,
+  sections: readonly ResourceSectionRecord[],
+  model: Model2VecModel,
+  options: CurrentVersionIndexOptions = {},
+): PreparedResourceVersionIndex {
+  const units = buildVersionIndexUnits(version, sections, options.fragmenter)
+  return Object.freeze({
+    resourceID: version.resourceID,
+    version: version.version,
+    units: prepareIndexUnits(database, model, units),
+  })
+}
+
 /**
- * Replace searchable membership for a Version that is already current. The
- * caller owns the surrounding transaction when this is part of a Version write.
+ * Replace searchable membership for a Version that is already current using
+ * index data prepared before the caller's write transaction began.
  */
 export function replaceResourceVersionIndex(
   database: Database,
   resourceID: string,
   version: ResourceVersionRecord,
-  sections: readonly ResourceSectionRecord[],
-  model: Model2VecModel,
-  options: CurrentVersionIndexOptions = {},
+  prepared: PreparedResourceVersionIndex,
 ): void {
+  if (prepared.resourceID !== resourceID || prepared.version !== version.version) {
+    throw new Error("Prepared Resource index does not match the committed Version")
+  }
   const current = getResourceRecord(database, resourceID)
   if (current === undefined) throw new Error("Resource disappeared during indexing")
   if (current.currentVersion !== version.version) {
@@ -255,14 +278,12 @@ export function replaceResourceVersionIndex(
   const spaceID = getResourceSpaceID(database, resourceID)
   if (spaceID === undefined) throw new Error("Resource storage space not found")
 
-  const units = buildVersionIndexUnits(version, sections, options.fragmenter)
-  const prepared = prepareIndexUnits(database, model, units)
   const existingIndexUnitIDs = listIndexUnitRecords(database, resourceID).map(({ id }) => id)
   deleteLexicalIndexRows(database, existingIndexUnitIDs)
   deleteSemanticIndexRows(database, existingIndexUnitIDs)
   deleteIndexUnitRecordsForResource(database, resourceID)
 
-  for (const item of prepared) {
+  for (const item of prepared.units) {
     const unit = item.definition
     const indexUnitID = insertIndexUnitRecord(database, {
       unitKey: unit.unitKey,
@@ -300,7 +321,8 @@ export function indexCurrentResourceVersion(
   if (version === undefined) throw new Error("Current Resource version not found")
   const sections = listResourceSectionRecords(database, resourceID, resource.currentVersion)
 
+  const prepared = prepareResourceVersionIndex(database, version, sections, model, options)
   withTransaction(database, () => {
-    replaceResourceVersionIndex(database, resourceID, version, sections, model, options)
+    replaceResourceVersionIndex(database, resourceID, version, prepared)
   })
 }

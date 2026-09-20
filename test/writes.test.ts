@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
 
 import type { Model2VecModel } from "../src/resource/semantic-id/model2vec.js"
+import { withAllocatedResourceID } from "../src/resource/semantic-id/ordinal.js"
 import { PotionSemanticBaseGenerator } from "../src/resource/semantic-id/tags.js"
 import { listIndexUnitRecords, getResourceRecord, getResourceVersionRecord } from "../src/storage/repository.js"
 import { openResourceDatabase } from "../src/storage/database.js"
@@ -10,13 +11,17 @@ import { storeResource } from "../src/tools/store.js"
 
 const countTokens = (source: string): number => Array.from(source).length
 
-function model(): Model2VecModel {
+function model(options: {
+  readonly modelID?: string
+  readonly onEncode?: () => void
+} = {}): Model2VecModel {
   const tokens = ["node", "graph", "python", "resource"] as const
   return {
-    modelID: "write-test-model",
+    modelID: options.modelID ?? "write-test-model",
     dimensions: 256,
     tokens,
     encode(text) {
+      options.onEncode?.()
       const output = new Float64Array(256)
       output[0] = text.length >= 0 ? 1 : 0
       return output
@@ -38,8 +43,7 @@ const topology = {
   },
 }
 
-function writeDependencies() {
-  const activeModel = model()
+function writeDependencies(activeModel: Model2VecModel = model()) {
   return {
     topology,
     countTokens,
@@ -69,6 +73,101 @@ test("store creates Resource, Version 1, Sections, semantic allocation, and curr
       .query("SELECT prefix, ordinal FROM resource_id_allocations WHERE resource_id = ?")
       .get(result.id) as { readonly prefix: string; readonly ordinal: number }
     expect(allocation).toEqual({ prefix: "node-graph-python", ordinal: 0 })
+  } finally {
+    database.close()
+  }
+})
+
+test("store computes semantic index embeddings before the Resource write begins", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    let encodeCalls = 0
+    const expectedID = "node-graph-python000"
+    const activeModel = model({
+      modelID: "write-store-precompute",
+      onEncode() {
+        encodeCalls += 1
+        expect(getResourceRecord(database, expectedID)).toBeUndefined()
+      },
+    })
+
+    const stored = await storeResource(
+      database,
+      "A",
+      { scope: "self", content: "# Alpha\nprecomputed body\n" },
+      writeDependencies(activeModel),
+    )
+
+    expect(stored.id).toBe(expectedID)
+    expect(encodeCalls).toBeGreaterThan(1)
+  } finally {
+    database.close()
+  }
+})
+
+test("store retries when its precomputed Resource id preview is consumed", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    let encodeCalls = 0
+    const base = Object.freeze({
+      prefix: "node-graph-python",
+      tags: Object.freeze(["node", "graph", "python"]),
+      usedFallback: false,
+    })
+    const activeModel = model({
+      modelID: "write-store-allocation-race",
+      onEncode() {
+        encodeCalls += 1
+        if (encodeCalls === 2) {
+          withAllocatedResourceID(database, base, () => undefined)
+        }
+      },
+    })
+
+    const stored = await storeResource(
+      database,
+      "A",
+      { scope: "self", content: "# Alpha\nallocation race\n" },
+      writeDependencies(activeModel),
+    )
+
+    expect(stored.id).toBe("node-graph-python001")
+    expect(getResourceRecord(database, stored.id)?.currentVersion).toBe(1)
+  } finally {
+    database.close()
+  }
+})
+
+test("apply computes semantic index embeddings before Version insertion", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const stored = await storeResource(
+      database,
+      "A",
+      { scope: "self", content: "# Alpha\nold value\n" },
+      writeDependencies(),
+    )
+    let encodeCalls = 0
+    const activeModel = model({
+      modelID: "write-apply-precompute",
+      onEncode() {
+        encodeCalls += 1
+        expect(getResourceVersionRecord(database, stored.id, 2)).toBeUndefined()
+      },
+    })
+
+    await applyResourceDiff(
+      database,
+      "A",
+      {
+        id: stored.id,
+        diff: "@@ -1,2 +1,2 @@\n # Alpha\n-old value\n+new precomputed value\n",
+      },
+      writeDependencies(activeModel),
+    )
+
+    expect(encodeCalls).toBeGreaterThan(0)
+    expect(getResourceVersionRecord(database, stored.id, 2)?.body).toContain("new precomputed value")
   } finally {
     database.close()
   }

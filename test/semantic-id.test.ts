@@ -2,7 +2,11 @@ import { expect, test } from "bun:test"
 
 import { openResourceDatabase } from "../src/storage/database.js"
 import type { Model2VecModel } from "../src/resource/semantic-id/model2vec.js"
-import { withAllocatedResourceID } from "../src/resource/semantic-id/ordinal.js"
+import {
+  previewResourceIDAllocation,
+  ResourceIDAllocationConflict,
+  withAllocatedResourceID,
+} from "../src/resource/semantic-id/ordinal.js"
 import {
   PotionSemanticBaseGenerator,
   SemanticIDGenerationError,
@@ -114,6 +118,29 @@ test("prefix-local allocation starts at 000 expands past 999 and rolls back atom
     })).toThrow("rollback")
     const afterRollback = withAllocatedResourceID(database, base, (allocation) => allocation)
     expect(afterRollback.resourceID).toBe("node-graph-python1001")
+  } finally {
+    database.close()
+  }
+})
+
+test("stale allocation preview fails without consuming another ordinal", () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const base = Object.freeze({
+      prefix: "node-graph-python",
+      tags: Object.freeze(["node", "graph", "python"]),
+      usedFallback: false,
+    })
+    const preview = previewResourceIDAllocation(database, base)
+    expect(preview.resourceID).toBe("node-graph-python000")
+
+    withAllocatedResourceID(database, base, () => undefined)
+    expect(() =>
+      withAllocatedResourceID(database, base, () => undefined, preview.resourceID),
+    ).toThrow(ResourceIDAllocationConflict)
+
+    const next = previewResourceIDAllocation(database, base)
+    expect(next.resourceID).toBe("node-graph-python001")
   } finally {
     database.close()
   }

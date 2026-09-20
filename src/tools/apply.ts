@@ -13,6 +13,7 @@ import type { TokenCounter } from "../resource/model.js"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
 import {
   prepareResourceVersionContent,
+  prepareResourceVersionIndex,
   readAuthorizedResourceVersion,
   replaceResourceVersionIndex,
   toPersistedUtcTimestamp,
@@ -96,6 +97,25 @@ export async function applyResourceDiff(
   const prepared = prepareResourceVersionContent(patched, dependencies.countTokens)
   const nextVersion = selected.version.version + 1
   const versionCreatedAt = toPersistedUtcTimestamp(dependencies.now?.() ?? new Date())
+  const versionRecord = Object.freeze({
+    resourceID: selected.resource.id,
+    version: nextVersion,
+    body: prepared.body,
+    mime: prepared.mime,
+    versionCreatedAt,
+    tokens: prepared.tokens,
+    lines: prepared.lines,
+  })
+  const sections = prepared.sections.map((section) =>
+    Object.freeze({ resourceID: selected.resource.id, version: nextVersion, ...section }),
+  )
+  const preparedIndex = prepareResourceVersionIndex(
+    database,
+    versionRecord,
+    sections,
+    dependencies.model,
+    dependencies.fragmenter === undefined ? {} : { fragmenter: dependencies.fragmenter },
+  )
 
   return withImmediateTransaction(database, () => {
     const current = getResourceRecord(database, selected.resource.id)
@@ -104,18 +124,7 @@ export async function applyResourceDiff(
       throw new Error("Resource current version changed before apply committed")
     }
 
-    insertResourceVersionRecord(database, {
-      resourceID: selected.resource.id,
-      version: nextVersion,
-      body: prepared.body,
-      mime: prepared.mime,
-      versionCreatedAt,
-      tokens: prepared.tokens,
-      lines: prepared.lines,
-    })
-    const sections = prepared.sections.map((section) =>
-      Object.freeze({ resourceID: selected.resource.id, version: nextVersion, ...section }),
-    )
+    insertResourceVersionRecord(database, versionRecord)
     insertResourceSectionRecords(database, sections)
     updateResourceCurrentVersion(
       database,
@@ -126,18 +135,8 @@ export async function applyResourceDiff(
     replaceResourceVersionIndex(
       database,
       selected.resource.id,
-      Object.freeze({
-        resourceID: selected.resource.id,
-        version: nextVersion,
-        body: prepared.body,
-        mime: prepared.mime,
-        versionCreatedAt,
-        tokens: prepared.tokens,
-        lines: prepared.lines,
-      }),
-      sections,
-      dependencies.model,
-      dependencies.fragmenter === undefined ? {} : { fragmenter: dependencies.fragmenter },
+      versionRecord,
+      preparedIndex,
     )
 
     return Object.freeze({ id: selected.resource.id, version: nextVersion })

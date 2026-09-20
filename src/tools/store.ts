@@ -14,13 +14,18 @@ import {
 import { parseResourceScopeSelector } from "../auth/space.js"
 import type { TokenCounter } from "../resource/model.js"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
-import { withAllocatedResourceID } from "../resource/semantic-id/ordinal.js"
+import {
+  previewResourceIDAllocation,
+  ResourceIDAllocationConflict,
+  withAllocatedResourceID,
+} from "../resource/semantic-id/ordinal.js"
 import {
   generateResourceSemanticBase,
   type PotionSemanticBaseGenerator,
 } from "../resource/semantic-id/tags.js"
 import {
   prepareResourceVersionContent,
+  prepareResourceVersionIndex,
   replaceResourceVersionIndex,
   toPersistedUtcTimestamp,
 } from "../resource/version.js"
@@ -92,16 +97,10 @@ export async function storeResource(
   )
   const createdAt = toPersistedUtcTimestamp(dependencies.now?.() ?? new Date())
 
-  return withAllocatedResourceID(database, semanticBase, (allocation) => {
-    const spaceID = ensureResourceSpace(database, space)
-    insertResourceRecord(database, {
-      id: allocation.resourceID,
-      spaceID,
-      createdAt,
-      currentVersion: 1,
-    })
-    insertResourceVersionRecord(database, {
-      resourceID: allocation.resourceID,
+  for (;;) {
+    const preview = previewResourceIDAllocation(database, semanticBase)
+    const versionRecord = Object.freeze({
+      resourceID: preview.resourceID,
       version: 1,
       body: prepared.body,
       mime: prepared.mime,
@@ -109,30 +108,42 @@ export async function storeResource(
       tokens: prepared.tokens,
       lines: prepared.lines,
     })
-
     const sections = prepared.sections.map((section) =>
-      Object.freeze({ resourceID: allocation.resourceID, version: 1, ...section }),
+      Object.freeze({ resourceID: preview.resourceID, version: 1, ...section }),
     )
-    insertResourceSectionRecords(database, sections)
-    replaceResourceVersionIndex(
+    const preparedIndex = prepareResourceVersionIndex(
       database,
-      allocation.resourceID,
-      Object.freeze({
-        resourceID: allocation.resourceID,
-        version: 1,
-        body: prepared.body,
-        mime: prepared.mime,
-        versionCreatedAt: createdAt,
-        tokens: prepared.tokens,
-        lines: prepared.lines,
-      }),
+      versionRecord,
       sections,
       dependencies.model,
       dependencies.fragmenter === undefined ? {} : { fragmenter: dependencies.fragmenter },
     )
 
-    return Object.freeze({ id: allocation.resourceID, version: 1 as const })
-  })
+    try {
+      return withAllocatedResourceID(database, semanticBase, (allocation) => {
+        const spaceID = ensureResourceSpace(database, space)
+        insertResourceRecord(database, {
+          id: allocation.resourceID,
+          spaceID,
+          createdAt,
+          currentVersion: 1,
+        })
+        insertResourceVersionRecord(database, versionRecord)
+        insertResourceSectionRecords(database, sections)
+        replaceResourceVersionIndex(
+          database,
+          allocation.resourceID,
+          versionRecord,
+          preparedIndex,
+        )
+
+        return Object.freeze({ id: allocation.resourceID, version: 1 as const })
+      }, preview.resourceID)
+    } catch (error) {
+      if (error instanceof ResourceIDAllocationConflict) continue
+      throw error
+    }
+  }
 }
 
 
