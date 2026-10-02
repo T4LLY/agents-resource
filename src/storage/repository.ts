@@ -138,6 +138,28 @@ export function findResourceSpaceID(
   return row === null ? undefined : validatePositiveInteger(row.id, "space id")
 }
 
+/** List only persisted child edge identities for one parent Session. */
+export function listPersistedChildSessionIDs(
+  database: Database,
+  parentSessionID: string,
+): readonly string[] {
+  const rows = database
+    .query(
+      "SELECT child_session_id FROM spaces WHERE kind = 'edge' AND parent_session_id = ? ORDER BY child_session_id",
+    )
+    .all(parentSessionID) as readonly { readonly child_session_id: string | null }[]
+
+  return Object.freeze(
+    rows.map((row) => {
+      const childSessionID = row.child_session_id
+      if (typeof childSessionID !== "string" || childSessionID.trim() === "") {
+        throw new Error("Persisted child Resource space has an invalid Session id")
+      }
+      return childSessionID
+    }),
+  )
+}
+
 export function ensureResourceSpace(database: Database, space: ResourceSpace): number {
   if (space.kind === "self") {
     database

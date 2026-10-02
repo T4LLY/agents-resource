@@ -130,15 +130,6 @@ const topology = {
     if (sessionID === "S") return { id: "S", parentID: "P" }
     return { id: sessionID }
   },
-  async children(sessionID: string) {
-    if (sessionID === "A") {
-      return [
-        { id: "C", parentID: "A" },
-        { id: "D", parentID: "A" },
-      ]
-    }
-    return []
-  },
 }
 
 const dependencies = {

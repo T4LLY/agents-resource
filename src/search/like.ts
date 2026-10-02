@@ -9,6 +9,7 @@ import { readAuthorizedResourceVersion } from "../resource/version.js"
 import {
   findResourceSpaceID,
   getResourceSectionRecord,
+  listPersistedChildSessionIDs,
 } from "../storage/repository.js"
 import { INDEX_UNIT_KIND } from "./fragment.js"
 import {
@@ -39,12 +40,13 @@ export interface LikeHit {
 }
 
 async function eligibleSpaces(
+  database: Database,
   callerSessionID: string,
   topology: SessionTopology,
 ): Promise<readonly ResourceSpace[]> {
   const caller = await topology.get(callerSessionID)
   if (caller.id !== callerSessionID) {
-    throw new Error("Session topology returned a mismatched caller Session")
+    throw new Error("Session inspection returned a mismatched caller Session")
   }
 
   const spaces: ResourceSpace[] = [selfSpace(callerSessionID)]
@@ -52,9 +54,10 @@ async function eligibleSpaces(
     spaces.push(edgeSpace(caller.parentID, callerSessionID))
   }
 
-  for (const child of await topology.children(callerSessionID)) {
-    if (child.parentID !== callerSessionID) continue
-    spaces.push(edgeSpace(callerSessionID, child.id))
+  for (const childID of listPersistedChildSessionIDs(database, callerSessionID)) {
+    const child = await topology.get(childID)
+    if (child.id !== childID || child.parentID !== callerSessionID) continue
+    spaces.push(edgeSpace(callerSessionID, childID))
   }
 
   const seen = new Set<string>()
@@ -121,7 +124,7 @@ export async function findSimilarResources(
 
   const embedding = encodeSemanticText(dependencies.model, seedText)
   const candidates: SemanticIndexCandidate[] = []
-  for (const space of await eligibleSpaces(callerSessionID, dependencies.topology)) {
+  for (const space of await eligibleSpaces(database, callerSessionID, dependencies.topology)) {
     const spaceID = findResourceSpaceID(database, space)
     if (spaceID === undefined) continue
     candidates.push(

@@ -13,7 +13,8 @@ export interface SessionInfo {
 /** Project-owned topology contract. OpenCode adaptation happens outside auth. */
 export interface SessionTopology {
   get(sessionID: string): Promise<SessionInfo>
-  children(sessionID: string): Promise<readonly SessionInfo[]>
+  /** Optional host enumeration. Resource authorization must not depend on it. */
+  children?(sessionID: string): Promise<readonly SessionInfo[]>
 }
 
 export class ResourceAuthorizationError extends Error {
@@ -55,9 +56,8 @@ export async function authorizeScope(
       if (childID.trim() === "") {
         throw new TypeError("child_id must be a non-empty Session id")
       }
-      const children = await topology.children(caller)
-      const child = children.find((candidate) => candidate.id === childID)
-      if (child === undefined || child.parentID !== caller) {
+      const child = await topology.get(childID)
+      if (child.id !== childID || child.parentID !== caller) {
         throw new ResourceAuthorizationError("Selected Session is not a direct child")
       }
       return edgeSpace(caller, childID)
@@ -86,9 +86,8 @@ export async function assertSpaceAccessible(
   }
 
   if (space.parentSessionID === caller) {
-    const children = await topology.children(caller)
-    const child = children.find(({ id }) => id === space.childSessionID)
-    if (child === undefined || child.parentID !== caller) {
+    const child = await topology.get(space.childSessionID)
+    if (child.id !== space.childSessionID || child.parentID !== caller) {
       throw new ResourceAuthorizationError("Persisted edge is not a current direct child edge")
     }
     return

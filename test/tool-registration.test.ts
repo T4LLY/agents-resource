@@ -28,6 +28,7 @@ function model(): Model2VecModel {
 const topology = {
   async get(sessionID: string) {
     if (sessionID === "A") return { id: "A", parentID: "P" }
+    if (sessionID === "C") return { id: "C", parentID: "A" }
     return { id: sessionID }
   },
   async children(sessionID: string) {

@@ -63,7 +63,7 @@ Core Resource, version, parsing, retrieval, and ranking behavior SHALL NOT depen
 
 The OpenCode adapter layer SHALL use `@t4lly/opencode-version-adapter` as the compatibility boundary between this project and OpenCode. OpenCode version/generation differences SHALL be resolved in that adapter rather than by branching inside Resource core modules.
 
-The adapter SHALL provide the normalized values needed by Resource operations, including the current Session identity and the direct parent/child topology required for authorization. If a required normalized semantic value is not yet exposed by `@t4lly/opencode-version-adapter`, the adapter contract SHALL be extended there rather than reaching through to generation-specific OpenCode internals from this project.
+The adapter SHALL provide the normalized values needed by Resource operations, including the current Session identity and Session inspection sufficient to prove direct parent/child relationships. Resource authorization SHALL prefer point lookup of a known Session id and its `parentID`; it SHALL NOT require host-wide direct-child enumeration when the same edge can be proven by inspection. If a required normalized semantic value is not yet exposed by `@t4lly/opencode-version-adapter`, the adapter contract SHALL be extended there rather than reaching through to generation-specific OpenCode internals from this project.
 
 Project core modules SHALL depend on project-owned caller/topology types populated from `@t4lly/opencode-version-adapter`; they SHALL NOT import OpenCode generation-specific session implementations directly.
 
@@ -72,7 +72,7 @@ Project core modules SHALL depend on project-owned caller/topology types populat
 - **THEN** Resource/version/parser/retrieval behavior can run without an OpenCode process
 
 #### Scenario: OpenCode changes its Session API
-- **WHEN** a supported OpenCode generation changes the concrete API used to read `parentID` or direct children
+- **WHEN** a supported OpenCode generation changes the concrete API used to inspect Session identity or `parentID`
 - **THEN** the compatibility change is handled by `@t4lly/opencode-version-adapter`
 - **AND** Resource authorization and search modules do not add generation-specific branches
 
@@ -83,13 +83,13 @@ The project SHALL use `@t4lly/opencode-version-adapter` not only as a version sw
 The adapter contract SHALL provide or be extended to provide normalized capabilities for:
 
 - current Tool invocation identity and context,
-- Session topology reads including direct parent and direct children,
+- Session inspection reads sufficient to prove direct parent/child edges,
 - Tool registration and invocation context,
 - plugin lifecycle integration,
 - host cancellation through the invocation `AbortSignal`, and
 - host-provided directory/worktree context when an operation needs it.
 
-The project SHALL prefer extending `@t4lly/opencode-version-adapter` with normalized `session-topology` and `tool-registration` capabilities over importing generation-specific OpenCode APIs directly. Public Tool schemas remain owned by this project, while Tool registration and host execution mechanics are delegated through the adapter/OpenCode host.
+The project SHALL prefer normalized `session-inspection` and `tool-registration` capabilities from `@t4lly/opencode-version-adapter` over importing generation-specific OpenCode APIs directly. Public Tool schemas remain owned by this project, while Tool registration and host execution mechanics are delegated through the adapter/OpenCode host.
 
 Generic Tool-output safety such as host-level output truncation SHALL remain an OpenCode responsibility. The Resource project SHALL NOT add a second generic truncation framework merely to duplicate host behavior; Resource-specific `slice` and `lines` remain part of the public Resource contract.
 
@@ -184,9 +184,9 @@ Tool modules SHALL delegate authorization, Resource/version behavior, parsing, p
 - **THEN** its Tool module resolves the invocation context and delegates to shared authorization/query modules
 - **AND** does not contain its own SQLite, FTS, embedding, or RRF implementation
 
-### Requirement: Pass OpenCode topology through a narrow adapter boundary
+### Requirement: Pass OpenCode Session relationships through a narrow adapter boundary
 
-The OpenCode adapter SHALL resolve the current `sessionID`, its direct parent when present, and the direct children required by an operation through normalized `@t4lly/opencode-version-adapter` capabilities. Core modules SHALL consume this resolved caller/topology context through project-owned TypeScript types rather than importing OpenCode APIs directly.
+The OpenCode adapter SHALL resolve the current `sessionID` and Session relationship proofs through normalized `@t4lly/opencode-version-adapter` session inspection. A direct child edge SHALL be proven by inspecting the selected child's `parentID`; host-wide child enumeration SHALL NOT be required. Core modules SHALL consume this resolved caller/topology context through project-owned TypeScript types rather than importing OpenCode APIs directly.
 
 The adapter and core MAY execute in the same process; the adapter boundary is a dependency boundary, not a process boundary.
 
@@ -230,7 +230,7 @@ Search and ranking APIs SHALL receive an already-authorized search-space constra
 
 The v1 implementation SHALL use one SQLite Resource database per OpenCode worktree for Resource spaces, Resources, immutable versions, persisted Markdown sections, lexical indexing metadata, semantic vectors, embedding cache state, and semantic-id allocation state.
 
-The canonical database location SHALL be `<worktree>/.agentresource/resources.db`. The OpenCode host-provided `worktree` SHALL be a non-empty absolute path and define the workspace root; the implementation SHALL NOT derive this path from the process current working directory or from a nested invocation directory. If a Tool invocation cannot provide a non-empty worktree root, workspace-local Resource storage SHALL fail closed rather than silently selecting another database.
+The canonical database location SHALL be `<worktree>/.agentresource/resources.db`. On OpenCode v1, the normalized Tool `worktree` SHALL define that workspace root. On OpenCode v2, where custom Tool execution does not expose a worktree field, the inspected Session `location.directory` SHALL define the equivalent workspace root. The implementation SHALL NOT derive this path from the process current working directory or from an unrelated nested invocation directory. If neither normalized source provides a non-empty workspace root, workspace-local Resource storage SHALL fail closed rather than silently selecting another database.
 
 Separate SQLite databases SHALL NOT be created per Agent or per parent/child edge inside one worktree. Different worktrees SHALL use different `.agentresource/resources.db` files, so Session-id equality does not merge Resource namespaces across worktrees. Privacy boundaries inside one workspace database SHALL be represented by Resource-space identity and enforced by authorization before data access.
 
@@ -238,8 +238,10 @@ Using one database per worktree SHALL NOT create a public `all` scope or a globa
 
 #### Scenario: Like spans authorized local spaces
 - **WHEN** `like` considers the caller's self space, direct-parent edge, and direct-child edges
-- **THEN** those spaces can be queried from one workspace database under one authorization-derived eligible-space set
-- **AND** inaccessible spaces remain ineligible
+- **THEN** persisted child-edge identities may be enumerated from the workspace database before content search
+- **AND** each candidate child edge is revalidated through current Session inspection before becoming eligible
+- **AND** those authorized spaces can then be queried from one workspace database
+- **AND** inaccessible or stale edges remain ineligible
 
 #### Scenario: Same Session id is used in another worktree
 - **WHEN** two OpenCode worktrees contain Sessions with the same Session id

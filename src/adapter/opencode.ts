@@ -6,7 +6,7 @@ import {
   type CustomToolRegistration as OpenCodeToolRegistration,
   type OpenCodeServerPluginModule,
   type SessionInfo as OpenCodeSessionInfo,
-  type SessionTopology as OpenCodeSessionTopology,
+  type SessionInspector as OpenCodeSessionInspector,
 } from "@t4lly/opencode-version-adapter"
 
 import type { SessionInfo, SessionTopology } from "../auth/authorize.js"
@@ -78,18 +78,19 @@ export function createOpenCodeResourcePlugin(
   return createOpenCodeServerPlugin({
     id: options.id,
     requiredCapabilities: [
-      CAPABILITIES.sessionTopology,
+      CAPABILITIES.sessionInspection,
       CAPABILITIES.customToolRegistration,
     ],
-    createBindings({ sessionTopology }) {
-      if (sessionTopology === undefined) {
-        throw new Error("OpenCode Session topology capability is unavailable")
+    createBindings({ sessionInspection }) {
+      if (sessionInspection === undefined) {
+        throw new Error("OpenCode Session inspection capability is unavailable")
       }
 
-      const topology = createResourceSessionTopology(sessionTopology)
+      const topology = createResourceSessionTopology(sessionInspection)
       return {
         customToolRegistration: createOpenCodeToolRegistration(
           options.createTools(Object.freeze({ topology })),
+          sessionInspection,
         ),
       }
     },
@@ -97,16 +98,11 @@ export function createOpenCodeResourcePlugin(
 }
 
 function createResourceSessionTopology(
-  topology: OpenCodeSessionTopology,
+  inspection: OpenCodeSessionInspector,
 ): ResourceSessionTopology {
   return Object.freeze({
     async get(sessionID: string): Promise<ResourceSessionInfo> {
-      return normalizeSessionInfo(await topology.get(sessionID))
-    },
-    async children(sessionID: string): Promise<readonly ResourceSessionInfo[]> {
-      return Object.freeze(
-        (await topology.children(sessionID)).map(normalizeSessionInfo),
-      )
+      return normalizeSessionInfo(await inspection.get(sessionID))
     },
   })
 }
@@ -120,6 +116,7 @@ function normalizeSessionInfo(info: OpenCodeSessionInfo): ResourceSessionInfo {
 
 function createOpenCodeToolRegistration(
   tools: ResourceToolRegistration,
+  inspection: OpenCodeSessionInspector,
 ): OpenCodeToolRegistration {
   return Object.freeze(
     Object.fromEntries(
@@ -135,11 +132,14 @@ function createOpenCodeToolRegistration(
               ]),
             ),
           ),
-          execute(
+          async execute(
             args: Readonly<Record<string, unknown>>,
             context: OpenCodeToolExecutionContext,
           ) {
-            return definition.execute(args, normalizeToolContext(context))
+            return definition.execute(
+              args,
+              await normalizeToolContext(context, inspection),
+            )
           },
         },
       ]),
@@ -147,15 +147,27 @@ function createOpenCodeToolRegistration(
   )
 }
 
-function normalizeToolContext(
+async function normalizeToolContext(
   context: OpenCodeToolExecutionContext,
-): ResourceToolExecutionContext {
+  inspection: OpenCodeSessionInspector,
+): Promise<ResourceToolExecutionContext> {
+  let directory = context.directory
+  let worktree = context.worktree
+
+  // OpenCode v2 custom tools expose Session identity but not directory/worktree.
+  // The inspected Session location is the verified v2 workspace root.
+  if (directory === undefined && worktree === undefined) {
+    const session = await inspection.get(context.sessionID)
+    directory = session.directory
+    worktree = session.directory
+  }
+
   return Object.freeze({
     sessionID: context.sessionID,
     ...(context.messageID === undefined ? {} : { messageID: context.messageID }),
     ...(context.agent === undefined ? {} : { agent: context.agent }),
-    ...(context.directory === undefined ? {} : { directory: context.directory }),
-    ...(context.worktree === undefined ? {} : { worktree: context.worktree }),
+    ...(directory === undefined ? {} : { directory }),
+    ...(worktree === undefined ? {} : { worktree }),
     ...(context.abort === undefined ? {} : { abort: context.abort }),
   })
 }

@@ -104,7 +104,7 @@ Each hit SHALL use the zero-based section index as its public reference and SHAL
 
 `like` SHALL NOT expose a scope argument. It SHALL automatically search current Markdown versions across all Resource spaces that the calling Agent is authorized to access: its `self` space, its direct parent edge when present, and each direct child edge.
 
-Authorization SHALL still apply; inaccessible sibling, ancestor-beyond-parent, descendant-beyond-child, or unrelated Resources SHALL not become eligible merely because `like` has no scope argument.
+Authorization SHALL still apply; inaccessible sibling, ancestor-beyond-parent, descendant-beyond-child, or unrelated Resources SHALL not become eligible merely because `like` has no scope argument. For direct-child coverage, the implementation MAY enumerate only persisted child-edge identities from the local workspace database, but SHALL revalidate every candidate child Session's current `parentID` through normalized Session inspection before any Resource body, lexical candidate, or semantic vector from that edge becomes eligible.
 
 With `section`, only that Markdown section SHALL be the semantic seed. JSON SHALL NOT be accepted as a `like` seed and JSON Resources SHALL NOT be returned as `like` candidates in v1.
 
