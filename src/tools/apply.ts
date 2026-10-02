@@ -47,6 +47,7 @@ export interface ApplyResourceDependencies {
   readonly model: Model2VecModel
   readonly fragmenter?: MarkdownFragmenter
   readonly now?: () => Date
+  readonly abort?: AbortSignal
 }
 
 export interface ApplyResourceResult {
@@ -80,13 +81,16 @@ export async function applyResourceDiff(
   input: ApplyResourceInput,
   dependencies: ApplyResourceDependencies,
 ): Promise<ApplyResourceResult> {
+  dependencies.abort?.throwIfAborted()
   const selected = await readAuthorizedResourceVersion(
     database,
     callerSessionID,
     input.id,
     dependencies.topology,
   )
+  dependencies.abort?.throwIfAborted()
   const patch = await resolveDiff(input)
+  dependencies.abort?.throwIfAborted()
   const parsed = parsePatch(patch)
   if (!parsed.some(({ hunks }) => hunks.length > 0)) {
     throw new TypeError("diff must contain at least one unified diff hunk")
@@ -115,6 +119,7 @@ export async function applyResourceDiff(
   const sections = prepared.sections.map((section) =>
     Object.freeze({ resourceID: selected.resource.id, version: nextVersion, ...section }),
   )
+  dependencies.abort?.throwIfAborted()
   const preparedIndex = prepareResourceVersionIndex(
     database,
     versionRecord,
@@ -123,6 +128,7 @@ export async function applyResourceDiff(
     dependencies.fragmenter === undefined ? {} : { fragmenter: dependencies.fragmenter },
   )
 
+  dependencies.abort?.throwIfAborted()
   return withImmediateTransaction(database, () => {
     const current = getResourceRecord(database, selected.resource.id)
     if (current === undefined) throw new Error("Resource disappeared before apply committed")
@@ -167,6 +173,8 @@ export function createApplyResourceTool(
       const file = optionalString(args, "file")
       const resolvedFile =
         file === undefined ? undefined : resolveToolFilePath(file, context.directory)
+      const invocationDependencies =
+        context.abort === undefined ? dependencies : { ...dependencies, abort: context.abort }
       const result = await runAbortable(context, () =>
         applyResourceDiff(
           resolveResourceToolDatabase(database, context),
@@ -176,7 +184,7 @@ export function createApplyResourceTool(
             ...(diff === undefined ? {} : { diff }),
             ...(resolvedFile === undefined ? {} : { file: resolvedFile }),
           },
-          dependencies,
+          invocationDependencies,
         ),
       )
       return jsonResult(result)

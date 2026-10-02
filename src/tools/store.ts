@@ -59,6 +59,7 @@ export interface StoreResourceDependencies {
   readonly model: Model2VecModel
   readonly fragmenter?: MarkdownFragmenter
   readonly now?: () => Date
+  readonly abort?: AbortSignal
 }
 
 export interface StoreResourceResult {
@@ -92,9 +93,12 @@ export async function storeResource(
   input: StoreResourceInput,
   dependencies: StoreResourceDependencies,
 ): Promise<StoreResourceResult> {
+  dependencies.abort?.throwIfAborted()
   const selector = parseResourceScopeSelector(input.scope, input.child_id)
   const space = await authorizeScope(callerSessionID, selector, dependencies.topology)
+  dependencies.abort?.throwIfAborted()
   const body = await resolveStoreBody(input)
+  dependencies.abort?.throwIfAborted()
   const prepared = prepareResourceVersionContent(body, dependencies.countTokens)
   const semanticBase = generateResourceSemanticBase(
     dependencies.semanticIDs,
@@ -104,6 +108,7 @@ export async function storeResource(
   const createdAt = toPersistedUtcTimestamp(dependencies.now?.() ?? new Date())
 
   for (;;) {
+    dependencies.abort?.throwIfAborted()
     const preview = previewResourceIDAllocation(database, semanticBase)
     const versionRecord = Object.freeze({
       resourceID: preview.resourceID,
@@ -117,6 +122,7 @@ export async function storeResource(
     const sections = prepared.sections.map((section) =>
       Object.freeze({ resourceID: preview.resourceID, version: 1, ...section }),
     )
+    dependencies.abort?.throwIfAborted()
     const preparedIndex = prepareResourceVersionIndex(
       database,
       versionRecord,
@@ -125,6 +131,7 @@ export async function storeResource(
       dependencies.fragmenter === undefined ? {} : { fragmenter: dependencies.fragmenter },
     )
 
+    dependencies.abort?.throwIfAborted()
     try {
       return withAllocatedResourceID(database, semanticBase, (allocation) => {
         const spaceID = ensureResourceSpace(database, space)
@@ -175,6 +182,8 @@ export function createStoreResourceTool(
       const file = optionalString(args, "file")
       const resolvedFile =
         file === undefined ? undefined : resolveToolFilePath(file, context.directory)
+      const invocationDependencies =
+        context.abort === undefined ? dependencies : { ...dependencies, abort: context.abort }
       const result = await runAbortable(context, () =>
         storeResource(
           resolveResourceToolDatabase(database, context),
@@ -185,7 +194,7 @@ export function createStoreResourceTool(
             ...(content === undefined ? {} : { content }),
             ...(resolvedFile === undefined ? {} : { file: resolvedFile }),
           },
-          dependencies,
+          invocationDependencies,
         ),
       )
       return jsonResult(result)
