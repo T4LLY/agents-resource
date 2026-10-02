@@ -4,7 +4,13 @@ import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 
-import { jsonResult, optionalString, requireString, runAbortable } from "./arguments.js"
+import {
+  jsonResult,
+  optionalString,
+  requireString,
+  resolveToolFilePath,
+  runAbortable,
+} from "./arguments.js"
 import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import {
@@ -167,6 +173,8 @@ export function createStoreResourceTool(
       const childID = optionalString(args, "child_id")
       const content = optionalString(args, "content", { allowEmpty: true })
       const file = optionalString(args, "file")
+      const resolvedFile =
+        file === undefined ? undefined : resolveToolFilePath(file, context.directory)
       const result = await runAbortable(context, () =>
         storeResource(
           resolveResourceToolDatabase(database, context),
@@ -175,7 +183,7 @@ export function createStoreResourceTool(
             scope,
             ...(childID === undefined ? {} : { child_id: childID }),
             ...(content === undefined ? {} : { content }),
-            ...(file === undefined ? {} : { file }),
+            ...(resolvedFile === undefined ? {} : { file: resolvedFile }),
           },
           dependencies,
         ),

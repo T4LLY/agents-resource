@@ -1,3 +1,5 @@
+import { isAbsolute, resolve } from "node:path"
+
 import type { ResourceToolExecutionContext } from "../adapter/opencode.js"
 
 export function requireString(
@@ -20,6 +22,22 @@ export function optionalString(
 ): string | undefined {
   if (args[name] === undefined) return undefined
   return requireString(args, name, options)
+}
+
+/** Resolve file arguments against the host session directory at the Tool boundary. */
+export function resolveToolFilePath(
+  file: string,
+  directory: string | undefined,
+): string {
+  if (file.trim().length === 0) throw new TypeError("file must be a non-empty path")
+  if (isAbsolute(file)) return file
+  if (process.platform === "win32" && /^[A-Za-z]:/u.test(file)) {
+    throw new TypeError("Drive-relative file paths are not supported")
+  }
+  if (directory === undefined || directory.length === 0 || !isAbsolute(directory)) {
+    throw new TypeError("An absolute host directory is required for relative file paths")
+  }
+  return resolve(directory, file)
 }
 
 export function requireInteger(

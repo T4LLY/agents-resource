@@ -5,7 +5,13 @@ import { applyPatch, parsePatch } from "diff"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 
-import { jsonResult, optionalString, requireString, runAbortable } from "./arguments.js"
+import {
+  jsonResult,
+  optionalString,
+  requireString,
+  resolveToolFilePath,
+  runAbortable,
+} from "./arguments.js"
 import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import type { SessionTopology } from "../auth/authorize.js"
@@ -159,6 +165,8 @@ export function createApplyResourceTool(
       const id = requireString(args, "id")
       const diff = optionalString(args, "diff")
       const file = optionalString(args, "file")
+      const resolvedFile =
+        file === undefined ? undefined : resolveToolFilePath(file, context.directory)
       const result = await runAbortable(context, () =>
         applyResourceDiff(
           resolveResourceToolDatabase(database, context),
@@ -166,7 +174,7 @@ export function createApplyResourceTool(
           {
             id,
             ...(diff === undefined ? {} : { diff }),
-            ...(file === undefined ? {} : { file }),
+            ...(resolvedFile === undefined ? {} : { file: resolvedFile }),
           },
           dependencies,
         ),
