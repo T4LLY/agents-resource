@@ -163,3 +163,109 @@ test("OpenCode v2 setup registers tools and resolves workspace root from Session
 
   await cleanup?.()
 })
+
+test("OpenCode v1 dispose awaits lifecycle cleanup with the frozen createTools host", async () => {
+  let toolsHost: unknown
+  let cleanupHost: unknown
+  let cleanupCalls = 0
+  let cleanupFinished = false
+  let releaseCleanup!: () => void
+  const cleanupGate = new Promise<void>((resolve) => {
+    releaseCleanup = resolve
+  })
+  const plugin = createOpenCodeResourcePlugin({
+    id: "resource-v1-lifecycle-test",
+    createTools(host) {
+      toolsHost = host
+      return {}
+    },
+    async cleanup(host) {
+      cleanupCalls += 1
+      cleanupHost = host
+      await cleanupGate
+      cleanupFinished = true
+    },
+  })
+
+  const hooks = await plugin.server({
+    client: {
+      session: {
+        async get() {
+          return { data: { id: "session-A" } }
+        },
+      },
+    },
+  }) as { readonly dispose?: () => Promise<void> }
+
+  expect(toolsHost).toBeDefined()
+  expect(Object.isFrozen(toolsHost)).toBe(true)
+  expect(hooks.dispose).toBeFunction()
+  let disposeFinished = false
+  const disposing = hooks.dispose!().then(() => {
+    disposeFinished = true
+  })
+  await Promise.resolve()
+  expect(disposeFinished).toBe(false)
+  releaseCleanup()
+  await disposing
+  expect(cleanupFinished).toBe(true)
+  await hooks.dispose!()
+  expect(cleanupHost).toBe(toolsHost)
+  expect(cleanupCalls).toBe(1)
+})
+
+test("OpenCode v2 setup cleanup awaits lifecycle cleanup with the frozen createTools host", async () => {
+  let toolsHost: unknown
+  let cleanupHost: unknown
+  let cleanupCalls = 0
+  let cleanupFinished = false
+  let releaseCleanup!: () => void
+  const cleanupGate = new Promise<void>((resolve) => {
+    releaseCleanup = resolve
+  })
+  const plugin = createOpenCodeResourcePlugin({
+    id: "resource-v2-lifecycle-test",
+    createTools(host) {
+      toolsHost = host
+      return {}
+    },
+    async cleanup(host) {
+      cleanupCalls += 1
+      cleanupHost = host
+      await cleanupGate
+      cleanupFinished = true
+    },
+  })
+
+  const cleanup = await plugin.setup({
+    session: {
+      async get({ sessionID }: { readonly sessionID: string }) {
+        return {
+          id: sessionID,
+          location: { directory: "/v2-worktree", workspaceID: "workspace-v2" },
+        }
+      },
+    },
+    tool: {
+      transform(callback: (editor: { add(tool: unknown): void }) => void) {
+        callback({ add() {} })
+        return { dispose() {} }
+      },
+    },
+  })
+
+  expect(toolsHost).toBeDefined()
+  expect(Object.isFrozen(toolsHost)).toBe(true)
+  expect(cleanup).toBeFunction()
+  let cleanupCallFinished = false
+  const cleaning = Promise.resolve(cleanup!()).then(() => {
+    cleanupCallFinished = true
+  })
+  await Promise.resolve()
+  expect(cleanupCallFinished).toBe(false)
+  releaseCleanup()
+  await cleaning
+  expect(cleanupFinished).toBe(true)
+  expect(cleanupHost).toBe(toolsHost)
+  expect(cleanupCalls).toBe(1)
+})

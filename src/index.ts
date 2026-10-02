@@ -101,10 +101,12 @@ function requireWorkspaceRoot(context: ResourceToolExecutionContext): string {
 export function createResourceOpenCodePlugin(
   runtime: ResourceOpenCodePluginRuntime,
 ) {
-  const databases = new WorkspaceResourceDatabases()
+  const databasesByHost = new WeakMap<ResourceOpenCodeHost, WorkspaceResourceDatabases>()
   return createOpenCodeResourcePlugin({
     id: runtime.id,
     createTools(host) {
+      const databases = new WorkspaceResourceDatabases()
+      databasesByHost.set(host, databases)
       return createResourceToolRegistration(host, {
         database(context) {
           return databases.get(requireWorkspaceRoot(context))
@@ -116,6 +118,12 @@ export function createResourceOpenCodePlugin(
         ...(runtime.fragmenter === undefined ? {} : { fragmenter: runtime.fragmenter }),
         ...(runtime.now === undefined ? {} : { now: runtime.now }),
       })
+    },
+    cleanup(host) {
+      const databases = databasesByHost.get(host)
+      if (databases === undefined) return
+      databasesByHost.delete(host)
+      databases.close()
     },
   })
 }

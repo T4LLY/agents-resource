@@ -66,6 +66,7 @@ export interface ResourceOpenCodeHost {
 export interface OpenCodeResourcePluginOptions {
   readonly id: string
   createTools(host: ResourceOpenCodeHost): ResourceToolRegistration
+  cleanup?(host: ResourceOpenCodeHost): void | Promise<void>
 }
 
 /**
@@ -78,6 +79,7 @@ export function createOpenCodeResourcePlugin(
   return createOpenCodeServerPlugin({
     id: options.id,
     requiredCapabilities: [
+      ...(options.cleanup === undefined ? [] : [CAPABILITIES.serverLifecycle]),
       CAPABILITIES.sessionInspection,
       CAPABILITIES.customToolRegistration,
     ],
@@ -86,13 +88,21 @@ export function createOpenCodeResourcePlugin(
         throw new Error("OpenCode Session inspection capability is unavailable")
       }
 
-      const topology = createResourceSessionTopology(sessionInspection)
-      return {
+      const host = Object.freeze({ topology: createResourceSessionTopology(sessionInspection) })
+      const cleanup = options.cleanup
+      const bindings = {
         customToolRegistration: createOpenCodeToolRegistration(
-          options.createTools(Object.freeze({ topology })),
+          options.createTools(host),
           sessionInspection,
         ),
       }
+      if (cleanup !== undefined) {
+        return {
+          ...bindings,
+          lifecycleCleanup: () => cleanup(host),
+        }
+      }
+      return bindings
     },
   })
 }
