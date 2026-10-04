@@ -8,7 +8,7 @@ import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./databa
 import type { ResourceMime } from "../resource/model.js"
 import {
   formatPublicLocalTimestamp,
-  readAuthorizedResourceVersion,
+  readAuthorizedResourceVersionMetadata,
 } from "../resource/version.js"
 
 export interface ResourceInfoResult {
@@ -28,7 +28,7 @@ export async function getResourceInfo(
   topology: SessionTopology,
   version?: number,
 ): Promise<ResourceInfoResult> {
-  const selected = await readAuthorizedResourceVersion(
+  const selected = await readAuthorizedResourceVersionMetadata(
     database,
     callerSessionID,
     id,

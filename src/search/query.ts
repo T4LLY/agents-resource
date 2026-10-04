@@ -15,7 +15,7 @@ import {
   findResourceSpaceID,
   getResourceRecord,
   getResourceSpaceID,
-  getResourceVersionRecord,
+  getResourceVersionMetadataRecord,
 } from "../storage/repository.js"
 import { findLexicalCandidates } from "./lexical.js"
 import {
@@ -195,7 +195,7 @@ async function queryOneResource(
   // async boundary so the Version and searchable membership stay coherent.
   const currentResource = getResourceRecord(database, input.id)
   if (currentResource === undefined) throw new Error("Resource not found")
-  const currentVersion = getResourceVersionRecord(
+  const currentVersion = getResourceVersionMetadataRecord(
     database,
     currentResource.id,
     currentResource.currentVersion,

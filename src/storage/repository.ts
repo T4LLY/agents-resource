@@ -6,6 +6,7 @@ import {
   type ResourceMime,
   type ResourceRecord,
   type ResourceSectionRecord,
+  type ResourceVersionMetadataRecord,
   type ResourceVersionRecord,
 } from "../resource/model.js"
 
@@ -75,14 +76,17 @@ interface SectionRow {
   readonly tokens: number
 }
 
-interface VersionRow {
+interface VersionMetadataRow {
   readonly resource_id: string
   readonly version: number
-  readonly raw_body: Uint8Array
   readonly mime: string
   readonly version_created_at: string
   readonly tokens: number
   readonly lines: number
+}
+
+interface VersionRow extends VersionMetadataRow {
+  readonly raw_body: Uint8Array
 }
 
 function validateNonNegativeInteger(value: number, label: string): number {
@@ -116,6 +120,17 @@ function rowSpace(row: SpaceRow): ResourceSpace {
 function mime(value: string): ResourceMime {
   if (value === RESOURCE_MIME.markdown || value === RESOURCE_MIME.json) return value
   throw new Error(`Invalid persisted Resource MIME: ${value}`)
+}
+
+function versionMetadataRecord(row: VersionMetadataRow): ResourceVersionMetadataRecord {
+  return Object.freeze({
+    resourceID: row.resource_id,
+    version: validatePositiveInteger(row.version, "version"),
+    mime: mime(row.mime),
+    versionCreatedAt: row.version_created_at,
+    tokens: validateNonNegativeInteger(row.tokens, "tokens"),
+    lines: validateNonNegativeInteger(row.lines, "lines"),
+  })
 }
 
 /** Resolve one canonical domain Space to one stable SQLite row. */
@@ -274,15 +289,32 @@ export function getResourceVersionRecord(
     .get(resourceID, version) as VersionRow | null
 
   if (row === null) return undefined
+  const metadata = versionMetadataRecord(row)
   return Object.freeze({
-    resourceID: row.resource_id,
-    version: validatePositiveInteger(row.version, "version"),
+    resourceID: metadata.resourceID,
+    version: metadata.version,
     body: UTF8_DECODER.decode(row.raw_body),
-    mime: mime(row.mime),
-    versionCreatedAt: row.version_created_at,
-    tokens: validateNonNegativeInteger(row.tokens, "tokens"),
-    lines: validateNonNegativeInteger(row.lines, "lines"),
+    mime: metadata.mime,
+    versionCreatedAt: metadata.versionCreatedAt,
+    tokens: metadata.tokens,
+    lines: metadata.lines,
   })
+}
+
+export function getResourceVersionMetadataRecord(
+  database: Database,
+  resourceID: string,
+  version: number,
+): ResourceVersionMetadataRecord | undefined {
+  validatePositiveInteger(version, "version")
+  const row = database
+    .query(
+      `SELECT resource_id, version, mime, version_created_at, tokens, lines
+       FROM resource_versions
+       WHERE resource_id = ? AND version = ?`,
+    )
+    .get(resourceID, version) as VersionMetadataRow | null
+  return row === null ? undefined : versionMetadataRecord(row)
 }
 
 function sectionPath(value: string): readonly string[] {

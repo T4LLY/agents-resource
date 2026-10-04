@@ -6,6 +6,7 @@ import {
   deleteIndexUnitRecordsForResource,
   getResourceRecord,
   getResourceSpaceID,
+  getResourceVersionMetadataRecord,
   getResourceVersionRecord,
   insertIndexUnitRecord,
   listIndexUnitRecords,
@@ -32,6 +33,7 @@ import {
   type ResourceMime,
   type ResourceRecord,
   type ResourceSectionRecord,
+  type ResourceVersionMetadataRecord,
   type ResourceVersionRecord,
   type TokenCounter,
 } from "./model.js"
@@ -71,6 +73,11 @@ export interface AuthorizedResourceVersion {
   readonly version: ResourceVersionRecord
 }
 
+export interface AuthorizedResourceVersionMetadata {
+  readonly resource: ResourceRecord
+  readonly version: ResourceVersionMetadataRecord
+}
+
 /** Resolve scope authorization before reading an immutable version body. */
 export async function readAuthorizedResourceVersion(
   database: Database,
@@ -85,6 +92,25 @@ export async function readAuthorizedResourceVersion(
   await assertSpaceAccessible(callerSessionID, resource.space, topology)
   const targetVersion = selectedVersion(version, resource.currentVersion)
   const record = getResourceVersionRecord(database, resourceID, targetVersion)
+  if (record === undefined) throw new Error("Resource version not found")
+
+  return Object.freeze({ resource, version: record })
+}
+
+/** Resolve authorized Resource/version metadata without loading its body. */
+export async function readAuthorizedResourceVersionMetadata(
+  database: Database,
+  callerSessionID: string,
+  resourceID: string,
+  topology: SessionTopology,
+  version?: number,
+): Promise<AuthorizedResourceVersionMetadata> {
+  const resource = getResourceRecord(database, resourceID)
+  if (resource === undefined) throw new Error("Resource not found")
+
+  await assertSpaceAccessible(callerSessionID, resource.space, topology)
+  const targetVersion = selectedVersion(version, resource.currentVersion)
+  const record = getResourceVersionMetadataRecord(database, resourceID, targetVersion)
   if (record === undefined) throw new Error("Resource version not found")
 
   return Object.freeze({ resource, version: record })

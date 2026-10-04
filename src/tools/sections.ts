@@ -6,7 +6,7 @@ import { jsonResult, optionalInteger, requireString, throwIfAborted } from "./ar
 import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import { RESOURCE_MIME } from "../resource/model.js"
-import { readAuthorizedResourceVersion } from "../resource/version.js"
+import { readAuthorizedResourceVersionMetadata } from "../resource/version.js"
 import { listResourceSectionRecords } from "../storage/repository.js"
 
 export interface PublicResourceSection {
@@ -28,7 +28,7 @@ export async function listResourceSections(
   topology: SessionTopology,
   version?: number,
 ): Promise<ResourceSectionsResult> {
-  const selected = await readAuthorizedResourceVersion(
+  const selected = await readAuthorizedResourceVersionMetadata(
     database,
     callerSessionID,
     id,

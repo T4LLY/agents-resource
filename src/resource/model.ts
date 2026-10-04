@@ -15,16 +15,19 @@ export interface ResourceRecord {
   readonly currentVersion: number
 }
 
-export interface ResourceVersionRecord {
+export interface ResourceVersionMetadataRecord {
   readonly resourceID: string
   readonly version: number
-  /** Exact UTF-8 source decoded to text. */
-  readonly body: string
   readonly mime: ResourceMime
   /** Persisted UTC instant. */
   readonly versionCreatedAt: string
   readonly tokens: number
   readonly lines: number
+}
+
+export interface ResourceVersionRecord extends ResourceVersionMetadataRecord {
+  /** Exact UTF-8 source decoded to text. */
+  readonly body: string
 }
 
 export interface ResourceSectionRecord {
