@@ -7,9 +7,67 @@ export interface JsonStructuralHit {
 }
 
 function serialized(value: unknown): string {
-  const result = JSON.stringify(value)
-  if (result === undefined) throw new TypeError("JSON value is not serializable")
-  return result
+  // Values come from JSON.parse, so the tree is acyclic and contains only JSON values.
+  type Frame =
+    | { readonly kind: "array"; readonly value: readonly unknown[]; index: number }
+    | { readonly kind: "object"; readonly value: Record<string, unknown>; readonly keys: readonly string[]; index: number }
+
+  const parts: string[] = []
+  const stack: Frame[] = []
+  const appendValue = (current: unknown): void => {
+    if (current === null) {
+      parts.push("null")
+      return
+    }
+    switch (typeof current) {
+      case "string":
+      case "number":
+      case "boolean": {
+        const result = JSON.stringify(current)
+        if (result === undefined) throw new TypeError("JSON value is not serializable")
+        parts.push(result)
+        return
+      }
+      case "object": {
+        if (Array.isArray(current)) {
+          parts.push("[")
+          stack.push({ kind: "array", value: current, index: 0 })
+        } else {
+          const object = current as Record<string, unknown>
+          parts.push("{")
+          stack.push({ kind: "object", value: object, keys: Object.keys(object), index: 0 })
+        }
+        return
+      }
+      default:
+        throw new TypeError("JSON value is not serializable")
+    }
+  }
+
+  appendValue(value)
+  while (stack.length > 0) {
+    const frame = stack[stack.length - 1]!
+    const length = frame.kind === "array" ? frame.value.length : frame.keys.length
+    if (frame.index >= length) {
+      stack.pop()
+      parts.push(frame.kind === "array" ? "]" : "}")
+      continue
+    }
+
+    if (frame.index > 0) parts.push(",")
+    if (frame.kind === "array") {
+      const child = frame.value[frame.index++]
+      appendValue(child)
+    } else {
+      const key = frame.keys[frame.index++]!
+      const encodedKey = JSON.stringify(key)
+      if (encodedKey === undefined) throw new TypeError("JSON object key is not serializable")
+      parts.push(encodedKey, ":")
+      appendValue(Reflect.get(frame.value, key))
+    }
+  }
+
+  return parts.join("")
 }
 
 function requireTokenCount(value: number): number {
@@ -19,12 +77,36 @@ function requireTokenCount(value: number): number {
   return value
 }
 
-function propertyPath(parent: string, key: string): string {
-  return `${parent}[${JSON.stringify(key)}]`
+type JsonPathSegment =
+  | { readonly kind: "property"; readonly key: string }
+  | { readonly kind: "index"; readonly index: number }
+
+interface JsonPathNode {
+  readonly parent?: JsonPathNode
+  readonly segment?: JsonPathSegment
 }
 
-function arrayPath(parent: string, index: number): string {
-  return `${parent}[${index}]`
+function renderPath(node: JsonPathNode): string {
+  const segments: string[] = []
+  let current = node
+  while (current.parent !== undefined && current.segment !== undefined) {
+    const segment = current.segment
+    segments.push(segment.kind === "property"
+      ? `[${JSON.stringify(segment.key)}]`
+      : `[${segment.index}]`)
+    current = current.parent
+  }
+  segments.reverse()
+  return `.${segments.join("")}`
+}
+
+type TraversalFrame =
+  | { readonly kind: "array"; readonly value: readonly unknown[]; readonly path: JsonPathNode; index: number }
+  | { readonly kind: "object"; readonly value: Record<string, unknown>; readonly keys: readonly string[]; readonly path: JsonPathNode; index: number }
+
+function traversalFrame(value: object, path: JsonPathNode): TraversalFrame {
+  if (Array.isArray(value)) return { kind: "array", value, path, index: 0 }
+  return { kind: "object", value: value as Record<string, unknown>, keys: Object.keys(value), path, index: 0 }
 }
 
 function scalarSearchText(value: unknown): string | undefined {
@@ -56,11 +138,12 @@ export function searchJsonStructural(
   }
 
   const hits: JsonStructuralHit[] = []
-  const seen = new Set<string>()
+  const seen = new Set<JsonPathNode>()
 
-  const add = (path: string, value: unknown): void => {
-    if (hits.length >= maxHits || seen.has(path)) return
-    seen.add(path)
+  const add = (pathNode: JsonPathNode, value: unknown): void => {
+    if (hits.length >= maxHits || seen.has(pathNode)) return
+    seen.add(pathNode)
+    const path = renderPath(pathNode)
     hits.push(
       Object.freeze({
         path,
@@ -69,37 +152,37 @@ export function searchJsonStructural(
     )
   }
 
-  const visit = (value: unknown, path: string): void => {
-    if (hits.length >= maxHits) return
-
-    if (Array.isArray(value)) {
-      for (let index = 0; index < value.length && hits.length < maxHits; index += 1) {
-        const childPath = arrayPath(path, index)
-        const child = value[index]
-        const scalar = scalarSearchText(child)
-        if (scalar !== undefined && containsLiteralCaseInsensitive(scalar, query)) {
-          add(childPath, child)
-        }
-        if (child !== null && typeof child === "object") visit(child, childPath)
-      }
-      return
+  const stack: TraversalFrame[] = [traversalFrame(root, {})]
+  while (stack.length > 0 && hits.length < maxHits) {
+    const frame = stack[stack.length - 1]!
+    const length = frame.kind === "array" ? frame.value.length : frame.keys.length
+    if (frame.index >= length) {
+      stack.pop()
+      continue
     }
 
-    if (value !== null && typeof value === "object") {
-      for (const [key, child] of Object.entries(value)) {
-        if (hits.length >= maxHits) break
-        const childPath = propertyPath(path, key)
-        if (containsLiteralCaseInsensitive(key, query)) add(childPath, child)
-        const scalar = scalarSearchText(child)
-        if (scalar !== undefined && containsLiteralCaseInsensitive(scalar, query)) {
-          add(childPath, child)
-        }
-        if (child !== null && typeof child === "object") visit(child, childPath)
-      }
+    let child: unknown
+    let childPath: JsonPathNode
+    if (frame.kind === "array") {
+      const index = frame.index++
+      child = frame.value[index]
+      childPath = { parent: frame.path, segment: { kind: "index", index } }
+    } else {
+      const key = frame.keys[frame.index++]!
+      child = Reflect.get(frame.value, key)
+      childPath = { parent: frame.path, segment: { kind: "property", key } }
+      if (containsLiteralCaseInsensitive(key, query)) add(childPath, child)
+    }
+
+    const scalar = scalarSearchText(child)
+    if (scalar !== undefined && containsLiteralCaseInsensitive(scalar, query)) {
+      add(childPath, child)
+    }
+    if (hits.length < maxHits && child !== null && typeof child === "object") {
+      stack.push(traversalFrame(child, childPath))
     }
   }
 
-  visit(root, ".")
   return Object.freeze(hits)
 }
 
