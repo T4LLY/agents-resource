@@ -171,8 +171,8 @@ export function extractMarkdownSections(
 }
 
 /** Read one immutable UTF-8 source range without normalizing it. */
-export function sliceUtf8ByteRange(
-  source: string,
+export function sliceUtf8ByteRangeFromBytes(
+  sourceBytes: Uint8Array,
   startByte: number,
   endByte: number,
 ): string {
@@ -185,9 +185,21 @@ export function sliceUtf8ByteRange(
     throw new RangeError("UTF-8 byte range is invalid")
   }
 
-  const bytes = new TextEncoder().encode(source)
-  if (endByte > bytes.length) throw new RangeError("UTF-8 byte range exceeds source")
+  if (endByte > sourceBytes.length) throw new RangeError("UTF-8 byte range exceeds source")
   return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
-    bytes.slice(startByte, endByte),
+    sourceBytes.subarray(startByte, endByte),
+  )
+}
+
+/** Read one immutable UTF-8 source range without normalizing it. */
+export function sliceUtf8ByteRange(
+  source: string,
+  startByte: number,
+  endByte: number,
+): string {
+  return sliceUtf8ByteRangeFromBytes(
+    new TextEncoder().encode(source),
+    startByte,
+    endByte,
   )
 }

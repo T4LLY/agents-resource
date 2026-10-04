@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto"
 
-import { sliceUtf8ByteRange } from "../document/markdown.js"
+import { sliceUtf8ByteRangeFromBytes } from "../document/markdown.js"
 import {
   RESOURCE_MIME,
   type ResourceSectionRecord,
@@ -128,7 +128,8 @@ function sectionFragmentDefinitions(
   sectionText: string,
   fragmenter: MarkdownFragmenter,
 ): readonly SearchIndexUnitDefinition[] {
-  const byteLength = new TextEncoder().encode(sectionText).length
+  const sectionBytes = new TextEncoder().encode(sectionText)
+  const byteLength = sectionBytes.length
   return Object.freeze(
     fragmenter(sectionText, section).map((fragment, unitIndex) => {
       const startByte = nonNegativeInteger(fragment.startByte, "fragment startByte")
@@ -137,7 +138,7 @@ function sectionFragmentDefinitions(
       if (endByte <= startByte || endByte > byteLength) {
         throw new RangeError("Markdown Fragment must be a non-empty range inside its Section")
       }
-      const text = sliceUtf8ByteRange(sectionText, startByte, endByte)
+      const text = sliceUtf8ByteRangeFromBytes(sectionBytes, startByte, endByte)
       return definition({
         resourceID: version.resourceID,
         version: version.version,
@@ -199,10 +200,12 @@ export function buildVersionIndexUnits(
     }),
   ]
 
+  let bodyBytes: Uint8Array | undefined
   for (const section of sections) {
     assertSectionBelongsToVersion(section, version)
-    const sectionText = sliceUtf8ByteRange(
-      version.body,
+    bodyBytes ??= new TextEncoder().encode(version.body)
+    const sectionText = sliceUtf8ByteRangeFromBytes(
+      bodyBytes,
       section.startByte,
       section.endByte,
     )
