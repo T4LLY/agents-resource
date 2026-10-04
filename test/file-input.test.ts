@@ -195,3 +195,73 @@ test("Windows drive-relative file inputs reject without persisting mutations", a
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test("store file input preserves leading U+FEFF and rejects malformed UTF-8 without writes", async () => {
+  const { root, directory, worktree } = await makeDirectories()
+  const database = openResourceDatabase(":memory:")
+  const activeModel = model()
+  const store = createStoreResourceTool(database, dependencies(activeModel))
+  const exactBody = "\uFEFFfile text\n"
+  const validFile = join(directory, "bom.txt")
+  const malformedFile = join(directory, "malformed.txt")
+  try {
+    await writeFile(validFile, new TextEncoder().encode(exactBody))
+    const stored = JSON.parse(await store.execute(
+      { scope: "self", file: validFile },
+      { sessionID: "A", directory, worktree },
+    )) as { readonly id: string }
+    expect(getResourceVersionRecord(database, stored.id, 1)?.body).toBe(exactBody)
+    const persisted = database
+      .query("SELECT raw_body FROM resource_versions WHERE resource_id = ?")
+      .get(stored.id) as { readonly raw_body: Uint8Array }
+    expect([...persisted.raw_body]).toEqual([...new TextEncoder().encode(exactBody)])
+
+    const before = database.query("SELECT COUNT(*) AS count FROM resources").get() as {
+      readonly count: number
+    }
+    const allocationsBefore = database
+      .query("SELECT COUNT(*) AS count FROM resource_id_allocations")
+      .get() as { readonly count: number }
+    await writeFile(malformedFile, new Uint8Array([0xc3, 0x28]))
+    await expect(store.execute(
+      { scope: "self", file: malformedFile },
+      { sessionID: "A", directory, worktree },
+    )).rejects.toThrow("valid UTF-8")
+    const after = database.query("SELECT COUNT(*) AS count FROM resources").get() as {
+      readonly count: number
+    }
+    const allocationsAfter = database
+      .query("SELECT COUNT(*) AS count FROM resource_id_allocations")
+      .get() as { readonly count: number }
+    expect(after.count).toBe(before.count)
+    expect(allocationsAfter.count).toBe(allocationsBefore.count)
+  } finally {
+    database.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test("apply file input preserves U+FEFF in valid diff content", async () => {
+  const { root, directory, worktree } = await makeDirectories()
+  const database = openResourceDatabase(":memory:")
+  const activeModel = model()
+  const deps = dependencies(activeModel)
+  const apply = createApplyResourceTool(database, deps)
+  const seeded = await storeResource(database, "A", {
+    scope: "self",
+    content: "old value\n",
+  }, deps)
+  const diffFile = join(directory, "bom-content.diff")
+  const diff = "@@ -1 +1 @@\n-old value\n+\uFEFFnew value\n"
+  try {
+    await writeFile(diffFile, new TextEncoder().encode(diff))
+    await apply.execute(
+      { id: seeded.id, file: diffFile },
+      { sessionID: "A", directory, worktree },
+    )
+    expect(getResourceVersionRecord(database, seeded.id, 2)?.body).toBe("\uFEFFnew value\n")
+  } finally {
+    database.close()
+    await rm(root, { recursive: true, force: true })
+  }
+})

@@ -38,7 +38,7 @@ export interface NewResourceSectionRecord {
   readonly tokens: number
 }
 
-const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true })
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 const UTF8_ENCODER = new TextEncoder()
 
 function exactUtf8Bytes(source: string): Uint8Array {

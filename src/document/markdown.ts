@@ -187,5 +187,7 @@ export function sliceUtf8ByteRange(
 
   const bytes = new TextEncoder().encode(source)
   if (endByte > bytes.length) throw new RangeError("UTF-8 byte range exceeds source")
-  return new TextDecoder("utf-8", { fatal: true }).decode(bytes.slice(startByte, endByte))
+  return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(
+    bytes.slice(startByte, endByte),
+  )
 }

@@ -33,7 +33,7 @@ import {
   updateResourceCurrentVersion,
 } from "../storage/repository.js"
 
-const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true })
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
 export interface ApplyResourceInput {
   readonly id: string

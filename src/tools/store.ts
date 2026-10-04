@@ -43,7 +43,7 @@ import {
   insertResourceVersionRecord,
 } from "../storage/repository.js"
 
-const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true })
+const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true })
 
 export interface StoreResourceInput {
   readonly scope: "self" | "parent" | "child"

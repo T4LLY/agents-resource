@@ -73,3 +73,49 @@ test("Resource identity and exact raw version content are stored separately", ()
     database.close()
   }
 })
+
+test("Resource versions preserve a leading U+FEFF and reject unpaired surrogates", () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const spaceID = ensureResourceSpace(database, selfSpace("A"))
+    const id = "utf8-resource000"
+    database
+      .query("INSERT INTO resource_id_allocations(resource_id, prefix, ordinal) VALUES (?, ?, 0)")
+      .run(id, "utf8-resource")
+    insertResourceRecord(database, {
+      id,
+      spaceID,
+      createdAt: "2026-09-19T08:00:00.000Z",
+      currentVersion: 1,
+    })
+
+    const body = "\uFEFFexact text"
+    insertResourceVersionRecord(database, {
+      resourceID: id,
+      version: 1,
+      body,
+      mime: "text/markdown",
+      versionCreatedAt: "2026-09-19T08:00:01.000Z",
+      tokens: body.length,
+      lines: 1,
+    })
+    expect(getResourceVersionRecord(database, id, 1)?.body).toBe(body)
+    const persisted = database
+      .query("SELECT raw_body FROM resource_versions WHERE resource_id = ?")
+      .get(id) as { readonly raw_body: Uint8Array }
+    expect([...persisted.raw_body]).toEqual([...new TextEncoder().encode(body)])
+
+    expect(() => insertResourceVersionRecord(database, {
+      resourceID: id,
+      version: 2,
+      body: "unpaired \uD800 surrogate",
+      mime: "text/markdown",
+      versionCreatedAt: "2026-09-19T08:00:02.000Z",
+      tokens: 1,
+      lines: 1,
+    })).toThrow("valid UTF-8")
+    expect(getResourceVersionRecord(database, id, 2)).toBeUndefined()
+  } finally {
+    database.close()
+  }
+})
