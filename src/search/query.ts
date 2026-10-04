@@ -1,16 +1,21 @@
 import type { Database } from "bun:sqlite"
 
-import { authorizeScope, type SessionTopology } from "../auth/authorize.js"
+import {
+  assertSpaceAccessible,
+  authorizeScope,
+  type SessionTopology,
+} from "../auth/authorize.js"
 import {
   parseResourceScopeSelector,
   type ResourceScopeSelector,
 } from "../auth/space.js"
 import { RESOURCE_MIME } from "../resource/model.js"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
-import { readAuthorizedResourceVersion } from "../resource/version.js"
 import {
   findResourceSpaceID,
+  getResourceRecord,
   getResourceSpaceID,
+  getResourceVersionRecord,
 } from "../storage/repository.js"
 import { findLexicalCandidates } from "./lexical.js"
 import {
@@ -181,12 +186,22 @@ async function queryOneResource(
   input: ResourceSectionQueryInput,
   dependencies: QueryDependencies,
 ): Promise<readonly ResourceSectionQueryHit[]> {
-  const selected = await readAuthorizedResourceVersion(
+  const resource = getResourceRecord(database, input.id)
+  if (resource === undefined) throw new Error("Resource not found")
+  await assertSpaceAccessible(callerSessionID, resource.space, dependencies.topology)
+
+  // Apply may commit while authorization is pending. Reselect after that await,
+  // then load and query the matching current index synchronously without another
+  // async boundary so the Version and searchable membership stay coherent.
+  const currentResource = getResourceRecord(database, input.id)
+  if (currentResource === undefined) throw new Error("Resource not found")
+  const currentVersion = getResourceVersionRecord(
     database,
-    callerSessionID,
-    input.id,
-    dependencies.topology,
+    currentResource.id,
+    currentResource.currentVersion,
   )
+  if (currentVersion === undefined) throw new Error("Resource version not found")
+  const selected = { resource: currentResource, version: currentVersion }
   if (selected.version.mime !== RESOURCE_MIME.markdown) {
     throw new TypeError("single-Resource query is valid only for Markdown Resources")
   }
