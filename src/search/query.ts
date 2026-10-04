@@ -207,6 +207,8 @@ async function queryOneResource(
       database,
       spaceID,
       encodeSemanticText(dependencies.model, input.query),
+      undefined,
+      selected.resource.id,
     ),
     belongsToSection,
   )

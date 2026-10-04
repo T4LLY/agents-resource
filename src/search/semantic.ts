@@ -189,46 +189,52 @@ function semanticCandidate(row: SemanticCandidateRow): SemanticIndexCandidate {
   })
 }
 
-function semanticVectorRowCount(
+function eligibleSemanticIndexUnitIDs(
   database: Database,
   spaceID: number,
   kind?: IndexUnitKind,
-): number {
-  const row = (kind === undefined
-    ? database
-        .query(
-          `SELECT count(*) AS count
-           FROM search_vec
-           WHERE space_id = ?`,
-        )
-        .get(spaceID)
-    : database
-        .query(
-          `SELECT count(*) AS count
-           FROM search_vec
-           WHERE space_id = ?
-             AND unit_kind = ?`,
-        )
-        .get(spaceID, kind)) as { readonly count: number | bigint } | null
-  if (row === null) return 0
-  const count = Number(row.count)
-  if (!Number.isSafeInteger(count) || count < 0) {
-    throw new Error("Invalid sqlite-vec candidate count")
+  resourceID?: string,
+): readonly number[] {
+  const conditions = [
+    "index_units.space_id = ?",
+    "resources.current_version = index_units.version",
+  ]
+  const parameters: (number | string)[] = [spaceID]
+  if (kind !== undefined) {
+    conditions.push("index_units.unit_kind = ?")
+    parameters.push(kind)
   }
-  return count
+  if (resourceID !== undefined) {
+    conditions.push("index_units.resource_id = ?")
+    parameters.push(resourceID)
+  }
+  const rows = database
+    .query(
+      `SELECT index_units.id
+       FROM index_units
+       JOIN resources ON resources.id = index_units.resource_id
+       WHERE ${conditions.join(" AND ")}
+       ORDER BY index_units.id`,
+    )
+    .all(...parameters) as readonly { readonly id: number | bigint }[]
+  return rows.map(({ id }) => {
+    const indexUnitID = Number(id)
+    positiveInteger(indexUnitID, "index unit id")
+    return indexUnitID
+  })
 }
 
 /**
- * Retrieve every semantic candidate from one already-authorized Space. Using k
- * equal to the vec0 partition row count avoids introducing an unspecified v1
- * public candidate limit and prevents stale vector rows from consuming slots
- * before relational joins discard them.
+ * Retrieve every current semantic candidate from one already-authorized Space.
+ * Restricting KNN to relationally eligible index-unit IDs avoids vec0's 4096
+ * result limit while preventing stale rows from consuming candidate slots.
  */
 export function findSemanticCandidates(
   database: Database,
   spaceID: number,
   embedding: Float32Array,
   kind?: IndexUnitKind,
+  resourceID?: string,
 ): readonly SemanticIndexCandidate[] {
   positiveInteger(spaceID, "spaceID")
   if (embedding.length !== POTION_CODE_EMBEDDING_DIMENSIONS) {
@@ -236,61 +242,49 @@ export function findSemanticCandidates(
       `Semantic query requires ${POTION_CODE_EMBEDDING_DIMENSIONS} dimensions`,
     )
   }
-  const count = semanticVectorRowCount(database, spaceID, kind)
-  if (count === 0) return Object.freeze([])
+  const eligibleIDs = eligibleSemanticIndexUnitIDs(database, spaceID, kind, resourceID)
+  const candidates: SemanticIndexCandidate[] = []
+  for (let offset = 0; offset < eligibleIDs.length; offset += 4096) {
+    const batch = eligibleIDs.slice(offset, offset + 4096)
+    const kindCondition = kind === undefined ? "" : "AND search_vec.unit_kind = ?"
+    const rows = database
+      .query(
+        `SELECT
+          search_vec.index_unit_id,
+          index_units.resource_id,
+          index_units.version,
+          index_units.unit_kind,
+          index_units.section_index,
+          COALESCE(sections.tokens, index_units.tokens) AS tokens,
+          search_vec.distance
+         FROM search_vec
+         JOIN index_units ON index_units.id = search_vec.index_unit_id
+         JOIN resources ON resources.id = index_units.resource_id
+         LEFT JOIN sections
+           ON sections.resource_id = index_units.resource_id
+          AND sections.version = index_units.version
+          AND sections.section_index = index_units.section_index
+         WHERE search_vec.index_unit_id IN (
+           SELECT value FROM json_each(?)
+         )
+           AND search_vec.embedding MATCH ?
+           AND search_vec.space_id = ?
+           ${kindCondition}
+           AND k = ?
+           AND resources.current_version = index_units.version
+         ORDER BY search_vec.distance`,
+      )
+      .all(
+        JSON.stringify(batch),
+        embedding,
+        spaceID,
+        ...(kind === undefined ? [] : [kind]),
+        batch.length,
+      ) as
+      readonly SemanticCandidateRow[]
+    candidates.push(...rows.map(semanticCandidate))
+  }
 
-  const rows = (kind === undefined
-    ? database
-        .query(
-          `SELECT
-            search_vec.index_unit_id,
-            index_units.resource_id,
-            index_units.version,
-            index_units.unit_kind,
-            index_units.section_index,
-            COALESCE(sections.tokens, index_units.tokens) AS tokens,
-            search_vec.distance
-           FROM search_vec
-           JOIN index_units ON index_units.id = search_vec.index_unit_id
-           JOIN resources ON resources.id = index_units.resource_id
-           LEFT JOIN sections
-             ON sections.resource_id = index_units.resource_id
-            AND sections.version = index_units.version
-            AND sections.section_index = index_units.section_index
-           WHERE search_vec.embedding MATCH ?
-             AND search_vec.space_id = ?
-             AND k = ?
-             AND resources.current_version = index_units.version
-           ORDER BY search_vec.distance`,
-        )
-        .all(embedding, spaceID, count)
-    : database
-        .query(
-          `SELECT
-            search_vec.index_unit_id,
-            index_units.resource_id,
-            index_units.version,
-            index_units.unit_kind,
-            index_units.section_index,
-            COALESCE(sections.tokens, index_units.tokens) AS tokens,
-            search_vec.distance
-           FROM search_vec
-           JOIN index_units ON index_units.id = search_vec.index_unit_id
-           JOIN resources ON resources.id = index_units.resource_id
-           LEFT JOIN sections
-             ON sections.resource_id = index_units.resource_id
-            AND sections.version = index_units.version
-            AND sections.section_index = index_units.section_index
-           WHERE search_vec.embedding MATCH ?
-             AND search_vec.space_id = ?
-             AND search_vec.unit_kind = ?
-             AND k = ?
-             AND resources.current_version = index_units.version
-           ORDER BY search_vec.distance`,
-        )
-        .all(embedding, spaceID, kind, count)) as readonly SemanticCandidateRow[]
-
-  const candidates = rows.map(semanticCandidate)
   candidates.sort((left, right) => {
     const distance = left.distance - right.distance
     return distance !== 0 ? distance : left.indexUnitID - right.indexUnitID
