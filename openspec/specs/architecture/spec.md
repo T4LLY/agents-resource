@@ -86,7 +86,7 @@ The adapter contract SHALL provide or be extended to provide normalized capabili
 - Session inspection reads sufficient to prove direct parent/child edges,
 - Tool registration and invocation context,
 - plugin lifecycle integration,
-- host cancellation through the invocation `AbortSignal`, and
+- host cancellation through the invocation `AbortSignal` when the host supplies one, and
 - host-provided directory/worktree context when an operation needs it.
 
 The project SHALL prefer normalized `session-inspection` and `tool-registration` capabilities from `@t4lly/opencode-version-adapter` over importing generation-specific OpenCode APIs directly. Public Tool schemas remain owned by this project, while Tool registration and host execution mechanics are delegated through the adapter/OpenCode host.
@@ -100,10 +100,16 @@ Domain validation, scope authorization, Resource semantics, and output shapes re
 - **THEN** `@t4lly/opencode-version-adapter` normalizes that difference
 - **AND** Resource Tool modules do not add generation-specific registration branches
 
-#### Scenario: A Tool invocation is cancelled
-- **WHEN** OpenCode cancels the active Resource Tool invocation
-- **THEN** the adapter exposes the host cancellation signal to the Resource operation
+#### Scenario: A Tool invocation is cancelled with a host signal
+- **WHEN** OpenCode supplies an `AbortSignal` for an active Resource Tool invocation
+- **THEN** the adapter exposes that same host cancellation signal to the Resource operation
+- **AND** the Resource project can observe the signal at its cancellation checkpoints
 - **AND** the Resource project does not create a competing cancellation identity
+
+#### Scenario: An OpenCode host does not supply a Tool cancellation signal
+- **WHEN** the host does not expose a Tool invocation cancellation signal (as in OpenCode v2.0.3)
+- **THEN** the normalized `abort` field remains absent rather than being fabricated
+- **AND** the Resource project does not guarantee signal-driven cancellation for that invocation
 
 ### Requirement: Delegate commodity mechanisms while retaining Resource semantics
 
