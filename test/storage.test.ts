@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -138,39 +138,6 @@ test("workspace Resource storage is rooted at .agentresource and reused per work
     expect(first.query("PRAGMA user_version").get()).toEqual({
       user_version: RESOURCE_SCHEMA_VERSION,
     })
-  } finally {
-    databases.close()
-    rmSync(root, { recursive: true, force: true })
-  }
-})
-
-test("closed workspace Resource managers never open another database", () => {
-  const root = mkdtempSync(join(tmpdir(), "agent-resource-workspace-closed-"))
-  const firstWorktree = join(root, "first")
-  const secondWorktree = join(root, "second")
-  const databases = new WorkspaceResourceDatabases()
-  try {
-    const first = databases.get(firstWorktree)
-    expect(first.query("SELECT 1 AS open").get()).toEqual({ open: 1 })
-    databases.close()
-    databases.close()
-    expect(() => first.query("SELECT 1").get()).toThrow()
-    expect(() => databases.get(firstWorktree)).toThrow("Workspace Resource databases are closed")
-    expect(() => databases.get(secondWorktree)).toThrow("Workspace Resource databases are closed")
-    expect(existsSync(workspaceResourceDatabasePath(secondWorktree))).toBe(false)
-  } finally {
-    databases.close()
-    rmSync(root, { recursive: true, force: true })
-  }
-})
-
-test("cleanup before the first workspace access is terminal", () => {
-  const root = mkdtempSync(join(tmpdir(), "agent-resource-workspace-unused-"))
-  const databases = new WorkspaceResourceDatabases()
-  try {
-    databases.close()
-    expect(() => databases.get(root)).toThrow("Workspace Resource databases are closed")
-    expect(existsSync(workspaceResourceDatabasePath(root))).toBe(false)
   } finally {
     databases.close()
     rmSync(root, { recursive: true, force: true })

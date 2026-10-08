@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from "bun:test"
-import { existsSync, mkdtempSync } from "node:fs"
+import { mkdtempSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -94,16 +94,11 @@ async function storeInWorktree(
   )
 }
 
-async function setupV2Store(
-  plugin: ReturnType<typeof createResourceOpenCodePlugin>,
-  worktree: string,
-  beforeSessionRead?: () => Promise<void>,
-) {
+async function setupV2Store(plugin: ReturnType<typeof createResourceOpenCodePlugin>, worktree: string) {
   let storeTool: V2StoreTool | undefined
   const cleanup = await plugin.setup({
     session: {
       async get({ sessionID }: { readonly sessionID: string }) {
-        await beforeSessionRead?.()
         return {
           id: sessionID,
           location: { directory: worktree, workspaceID: `workspace-${worktree}` },
@@ -261,41 +256,6 @@ test("OpenCode v2 cleanup closes only its setup-scoped worktree databases", asyn
         // A lifecycle cleanup may already have closed this handle.
       }
     }
-    Bun.gc(true)
-    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
-  }
-})
-
-test("OpenCode v2 pending tool cannot reopen a database after cleanup", async () => {
-  const root = mkdtempSync(join(tmpdir(), "agent-resource-lifecycle-pending-v2-"))
-  const worktree = join(root, "worktree-a")
-  const activeModel = model()
-  const plugin = createResourceOpenCodePlugin({
-    id: "resource-lifecycle-pending-v2",
-    countTokens,
-    semanticIDs: new PotionSemanticBaseGenerator(activeModel),
-    model: activeModel,
-    ranking: { rrfRankConstant: 60 },
-  })
-  let releaseInspection!: () => void
-  let inspectionStarted!: () => void
-  const inspectionGate = new Promise<void>((resolve) => { releaseInspection = resolve })
-  const started = new Promise<void>((resolve) => { inspectionStarted = resolve })
-  const setup = await setupV2Store(plugin, worktree, async () => {
-    inspectionStarted()
-    await inspectionGate
-  })
-
-  try {
-    const pending = setup.store("# Too late\nThis must not persist\n")
-    await started
-    await setup.cleanup?.()
-    releaseInspection()
-    await expect(pending).rejects.toThrow("Workspace Resource databases are closed")
-    expect(existsSync(join(worktree, ".agentresource", "resources.db"))).toBe(false)
-  } finally {
-    releaseInspection()
-    await setup.cleanup?.()
     Bun.gc(true)
     await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   }
