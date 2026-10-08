@@ -116,7 +116,7 @@ Allocation SHALL occur under a SQLite `BEGIN IMMEDIATE` write transaction. Withi
 
 The semantic-id allocation row, Resource row, and initial version SHALL be committed atomically. If Resource creation fails, none of those writes SHALL be committed. Concurrent stores using the same semantic prefix SHALL not receive the same ordinal.
 
-Committed semantic-id allocation rows SHALL be retained even if Resource deletion or retention cleanup is added later, so a previously committed `(prefix, ordinal)` is not reused for a different Resource.
+Committed semantic-id allocation rows SHALL remain retained when root-Session cleanup deletes Resources, so a previously committed `(prefix, ordinal)` is not reused for a different Resource.
 
 #### Scenario: First Resources share one prefix
 - **WHEN** two new Resources both derive prefix `node-graph-python`

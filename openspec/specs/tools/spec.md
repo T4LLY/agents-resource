@@ -143,7 +143,7 @@ Without `version`, it SHALL read the current version. Returned content SHALL pre
 
 ### Requirement: Omit public deletion in v1
 
-The v1 public Tool surface SHALL NOT expose deletion of a Resource or deletion of an individual Resource version. Immutable historical versions SHALL remain addressable while the Resource exists.
+The v1 public Tool surface SHALL NOT expose deletion of a Resource or deletion of an individual Resource version. Immutable historical versions SHALL remain addressable while the Resource exists. Internal deletion of absent-root Resources during workspace database initialization SHALL NOT introduce a public delete Tool.
 
 #### Scenario: Caller looks for a delete operation
 - **WHEN** the v1 Tool surface is enumerated
