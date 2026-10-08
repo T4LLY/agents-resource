@@ -238,6 +238,8 @@ The v1 implementation SHALL use one SQLite Resource database per OpenCode worktr
 
 The canonical database location SHALL be `<worktree>/.agentresource/resources.db`. On OpenCode v1, the normalized Tool `worktree` SHALL define that workspace root. On OpenCode v2, where custom Tool execution does not expose a worktree field, the inspected Session `location.directory` SHALL define the equivalent workspace root. The implementation SHALL NOT derive this path from the process current working directory or from an unrelated nested invocation directory. If neither normalized source provides a non-empty workspace root, workspace-local Resource storage SHALL fail closed rather than silently selecting another database.
 
+After plugin lifecycle cleanup, the closed setup-scoped workspace database manager SHALL reject further database acquisition and SHALL NOT reopen the database. This restriction SHALL NOT affect a different live plugin setup.
+
 Separate SQLite databases SHALL NOT be created per Agent or per parent/child edge inside one worktree. Different worktrees SHALL use different `.agentresource/resources.db` files, so Session-id equality does not merge Resource namespaces across worktrees. Privacy boundaries inside one workspace database SHALL be represented by Resource-space identity and enforced by authorization before data access.
 
 Using one database per worktree SHALL NOT create a public `all` scope or a globally searchable memory surface.
@@ -253,6 +255,11 @@ Using one database per worktree SHALL NOT create a public `all` scope or a globa
 - **WHEN** two OpenCode worktrees contain Sessions with the same Session id
 - **THEN** each Session addresses only its own worktree's `.agentresource/resources.db`
 - **AND** Resource namespaces are not merged across those worktrees
+
+#### Scenario: A Tool resumes after plugin cleanup
+- **WHEN** cleanup closes the workspace database manager belonging to one plugin setup
+- **THEN** that manager cannot open or reopen a workspace database for any pending Tool invocation
+- **AND** other active plugin setups continue using their independent managers
 
 ### Requirement: Use sqlite-vec for v1 semantic vector search
 
@@ -379,16 +386,6 @@ The layout SHALL NOT contain Rust crates, N-API bindings, a native helper subtre
 - **THEN** the database-facing implementation is under `src/storage/vector.ts`
 - **AND** public `query` and `like` semantics remain under `src/search/`
 
-## Implementation planning guidance
-
-With the agreed delegation boundaries, the expected v1 production implementation size is approximately **3,000-4,500 LOC**, excluding tests, OpenSpec, generated files, dependencies, and vendored model assets.
-
-Typical project-owned implementation files should remain roughly **100-350 LOC**. Files approaching **600 LOC** should trigger a responsibility-split review rather than being treated as a hard runtime or compatibility requirement.
-
-The LOC estimate assumes Markdown syntax handling, unified-diff mechanics, FTS5, sqlite-vec vector search, standard JSON/hash/time behavior, and OpenCode compatibility mechanics are not reimplemented locally.
-
-The LOC figures are planning estimates only and SHALL NOT be used as behavioral acceptance criteria.
-
 ### Requirement: Do not require encryption in v1
 
 The initial implementation SHALL use authorization boundaries for Agent-level privacy and SHALL NOT require encrypted Resource payloads, Agent keypairs, or certificates.
@@ -406,3 +403,13 @@ The initial public Resource model SHALL NOT require `derived_from`, source Resou
 #### Scenario: Apply creates a new version
 - **WHEN** `apply` creates version 4 from current version 3
 - **THEN** version 4 does not require a public lineage/provenance field linking it to version 3
+
+## Implementation planning guidance
+
+With the agreed delegation boundaries, the expected v1 production implementation size is approximately **3,000-4,500 LOC**, excluding tests, OpenSpec, generated files, dependencies, and vendored model assets.
+
+Typical project-owned implementation files should remain roughly **100-350 LOC**. Files approaching **600 LOC** should trigger a responsibility-split review rather than being treated as a hard runtime or compatibility requirement.
+
+The LOC estimate assumes Markdown syntax handling, unified-diff mechanics, FTS5, sqlite-vec vector search, standard JSON/hash/time behavior, and OpenCode compatibility mechanics are not reimplemented locally.
+
+The LOC figures are planning estimates only and SHALL NOT be used as behavioral acceptance criteria.
