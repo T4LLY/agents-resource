@@ -106,6 +106,8 @@ Each hit SHALL use the zero-based section index as its public reference and SHAL
 
 Authorization SHALL still apply; inaccessible sibling, ancestor-beyond-parent, descendant-beyond-child, or unrelated Resources SHALL not become eligible merely because `like` has no scope argument. For direct-child coverage, the implementation MAY enumerate only persisted child-edge identities from the local workspace database, but SHALL revalidate every candidate child Session's current `parentID` through normalized Session inspection before any Resource body, lexical candidate, or semantic vector from that edge becomes eligible.
 
+When normalized Session inspection confirms that a persisted child Session no longer exists, `like` SHALL exclude only that child edge and SHALL continue searching other eligible spaces. It SHALL NOT treat transient inspection failures or other unconfirmed lookup errors as absence. A missing or inaccessible caller SHALL NOT be silently ignored.
+
 With `section`, only that Markdown section SHALL be the semantic seed. JSON SHALL NOT be accepted as a `like` seed and JSON Resources SHALL NOT be returned as `like` candidates in v1.
 
 The seed Resource itself SHALL be excluded from returned Resource candidates. Result section references SHALL use zero-based section indexes, not heading paths. Semantic candidate retrieval SHALL use sqlite-vec over the authorized current Markdown search space. Every hit SHALL expose a similarity score. Result hits SHALL NOT expose MIME or the scope in which a match was found.
@@ -117,6 +119,11 @@ The seed Resource itself SHALL be excluded from returned Resource candidates. Re
 - **AND** a semantically similar Resource exists on direct child edge B-C
 - **THEN** that Resource may be returned
 - **AND** the hit does not include scope metadata
+
+#### Scenario: A persisted child Session has been deleted
+- **WHEN** one persisted child-edge identity has a confirmed missing Session and other spaces remain accessible
+- **THEN** `like` excludes the missing child edge and continues searching eligible spaces
+- **AND** an unrelated Session inspection error still fails the search
 
 #### Scenario: Similar Resource exists only on a sibling edge
 - **WHEN** Agent B calls `like`

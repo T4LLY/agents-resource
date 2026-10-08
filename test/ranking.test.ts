@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
 
+import { ResourceSessionNotFoundError } from "../src/auth/authorize.js"
 import { edgeSpace, selfSpace } from "../src/auth/space.js"
 import { extractMarkdownSections } from "../src/document/markdown.js"
 import type { Model2VecModel } from "../src/resource/semantic-id/model2vec.js"
@@ -262,6 +263,84 @@ test("like searches self plus direct parent/children, excludes seed and sibling 
     expect(ids).toContain("child-alpha000")
     expect(ids).toContain("child-beta000")
     expect(hits[0]!.similarity).toBeGreaterThanOrEqual(hits.at(-1)!.similarity)
+  } finally {
+    database.close()
+  }
+})
+
+test("like excludes only confirmed deleted child edges and retains other search spaces", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    storeMarkdown(database, "seed-missing-child", selfSpace("A"), "# Seed\nalpha seed\n")
+    storeMarkdown(database, "self-live-child", selfSpace("A"), "# Self\nalpha self\n")
+    storeMarkdown(database, "parent-live-child", edgeSpace("P", "A"), "# Parent\nalpha parent\n")
+    storeMarkdown(database, "child-live-child", edgeSpace("A", "C"), "# Child\nalpha child\n")
+    storeMarkdown(database, "child-deleted", edgeSpace("A", "D"), "# Deleted\nalpha deleted\n")
+    storeMarkdown(database, "child-reparented", edgeSpace("A", "R"), "# Reparented\nalpha moved\n")
+
+    const checked: string[] = []
+    const checkedTopology = {
+      async get(sessionID: string) {
+        checked.push(sessionID)
+        if (sessionID === "D") throw new ResourceSessionNotFoundError("D")
+        if (sessionID === "A") return { id: "A", parentID: "P" }
+        if (sessionID === "C") return { id: "C", parentID: "A" }
+        if (sessionID === "R") return { id: "R", parentID: "someone-else" }
+        return { id: sessionID }
+      },
+    }
+    const hits = await findSimilarResources(database, "A", { id: "seed-missing-child" }, {
+      model: model(), topology: checkedTopology,
+    })
+    const ids = hits.map(({ id }) => id)
+    expect(checked).toContain("D")
+    expect(checked).toContain("C")
+    expect(ids).toContain("self-live-child")
+    expect(ids).toContain("parent-live-child")
+    expect(ids).toContain("child-live-child")
+    expect(ids).not.toContain("child-deleted")
+    expect(ids).not.toContain("child-reparented")
+  } finally {
+    database.close()
+  }
+})
+
+test("like fails closed on unconfirmed child errors and missing caller", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    storeMarkdown(database, "seed-failure-child", selfSpace("A"), "# Seed\nalpha seed\n")
+    storeMarkdown(database, "self-failure-child", selfSpace("A"), "# Self\nalpha self\n")
+    storeMarkdown(database, "child-failure-child", edgeSpace("A", "D"), "# Child\nalpha child\n")
+    const transient = new Error("transport unavailable")
+    await expect(findSimilarResources(database, "A", { id: "seed-failure-child" }, {
+      model: model(),
+      topology: {
+        async get(sessionID) {
+          if (sessionID === "D") throw transient
+          return { id: sessionID }
+        },
+      },
+    })).rejects.toBe(transient)
+
+    await expect(findSimilarResources(database, "A", { id: "seed-failure-child" }, {
+      model: model(),
+      topology: {
+        async get(sessionID) {
+          if (sessionID === "A") throw new ResourceSessionNotFoundError("A")
+          return { id: sessionID, parentID: "A" }
+        },
+      },
+    })).rejects.toBeInstanceOf(ResourceSessionNotFoundError)
+
+    await expect(findSimilarResources(database, "A", { id: "seed-failure-child" }, {
+      model: model(),
+      topology: {
+        async get(sessionID) {
+          if (sessionID === "D") throw new ResourceSessionNotFoundError("different-id")
+          return { id: sessionID }
+        },
+      },
+    })).rejects.toBeInstanceOf(ResourceSessionNotFoundError)
   } finally {
     database.close()
   }

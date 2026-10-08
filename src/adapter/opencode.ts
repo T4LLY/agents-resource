@@ -1,6 +1,7 @@
 import {
   CAPABILITIES,
   createOpenCodeServerPlugin,
+  SessionNotFoundError as OpenCodeSessionNotFoundError,
   type CustomToolArgument as OpenCodeToolArgument,
   type CustomToolExecutionContext as OpenCodeToolExecutionContext,
   type CustomToolRegistration as OpenCodeToolRegistration,
@@ -9,7 +10,11 @@ import {
   type SessionInspector as OpenCodeSessionInspector,
 } from "@t4lly/opencode-version-adapter"
 
-import type { SessionInfo, SessionTopology } from "../auth/authorize.js"
+import {
+  ResourceSessionNotFoundError,
+  type SessionInfo,
+  type SessionTopology,
+} from "../auth/authorize.js"
 
 export type ResourceSessionInfo = SessionInfo
 /** Project-owned topology contract used by authorization and unit tests. */
@@ -112,7 +117,14 @@ function createResourceSessionTopology(
 ): ResourceSessionTopology {
   return Object.freeze({
     async get(sessionID: string): Promise<ResourceSessionInfo> {
-      return normalizeSessionInfo(await inspection.get(sessionID))
+      try {
+        return normalizeSessionInfo(await inspection.get(sessionID))
+      } catch (error) {
+        if (error instanceof OpenCodeSessionNotFoundError && error.sessionID === sessionID) {
+          throw new ResourceSessionNotFoundError(sessionID, { cause: error })
+        }
+        throw error
+      }
     },
   })
 }

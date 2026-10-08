@@ -1,6 +1,47 @@
 import { expect, test } from "bun:test"
 
 import { createOpenCodeResourcePlugin } from "../src/adapter/opencode.ts"
+import { ResourceSessionNotFoundError } from "../src/auth/authorize.js"
+import type { SessionTopology } from "../src/auth/authorize.js"
+
+test("OpenCode boundary keeps confirmed absence distinct from transient failures", async () => {
+  let topology: SessionTopology | undefined
+  const nativeFailure = new Error("transport unavailable")
+  const plugin = createOpenCodeResourcePlugin({
+    id: "resource-missing-session-test",
+    createTools(host) {
+      topology = host.topology
+      return {}
+    },
+  })
+  const cleanup = await plugin.setup({
+    session: {
+      async get({ sessionID }: { readonly sessionID: string }) {
+        if (sessionID === "deleted") {
+          throw { _tag: "Session.NotFoundError", sessionID }
+        }
+        if (sessionID === "offline") throw nativeFailure
+        return { id: sessionID, location: { directory: "/work" } }
+      },
+    },
+    tool: {
+      transform(callback: (editor: { add(tool: unknown): void }) => void) {
+        callback({ add() {} })
+        return { dispose() {} }
+      },
+    },
+  })
+  try {
+    expect(topology).toBeDefined()
+    await expect(topology!.get("deleted")).rejects.toMatchObject({
+      name: "ResourceSessionNotFoundError", sessionID: "deleted",
+    })
+    await expect(topology!.get("deleted")).rejects.toBeInstanceOf(ResourceSessionNotFoundError)
+    await expect(topology!.get("offline")).rejects.toBe(nativeFailure)
+  } finally {
+    await cleanup?.()
+  }
+})
 
 test("OpenCode boundary uses normalized Session inspection on v1", async () => {
   const plugin = createOpenCodeResourcePlugin({

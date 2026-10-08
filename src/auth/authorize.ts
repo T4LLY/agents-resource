@@ -17,6 +17,14 @@ export interface SessionTopology {
   children?(sessionID: string): Promise<readonly SessionInfo[]>
 }
 
+/** A confirmed absent Session from the normalized topology boundary. */
+export class ResourceSessionNotFoundError extends Error {
+  constructor(readonly sessionID: string, options?: ErrorOptions) {
+    super(`Session not found: ${sessionID}`, options)
+    this.name = "ResourceSessionNotFoundError"
+  }
+}
+
 export class ResourceAuthorizationError extends Error {
   constructor(message = "Resource scope is not accessible to this Session") {
     super(message)

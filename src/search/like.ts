@@ -1,7 +1,7 @@
 import type { Database } from "bun:sqlite"
 
 import { edgeSpace, selfSpace, type ResourceSpace } from "../auth/space.js"
-import type { SessionTopology } from "../auth/authorize.js"
+import { ResourceSessionNotFoundError, type SessionTopology } from "../auth/authorize.js"
 import { sliceUtf8ByteRange } from "../document/markdown.js"
 import { RESOURCE_MIME } from "../resource/model.js"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
@@ -55,7 +55,14 @@ async function eligibleSpaces(
   }
 
   for (const childID of listPersistedChildSessionIDs(database, callerSessionID)) {
-    const child = await topology.get(childID)
+    let child
+    try {
+      child = await topology.get(childID)
+    } catch (error) {
+      // Only a confirmed missing child makes this persisted edge ineligible.
+      if (error instanceof ResourceSessionNotFoundError && error.sessionID === childID) continue
+      throw error
+    }
     if (child.id !== childID || child.parentID !== callerSessionID) continue
     spaces.push(edgeSpace(callerSessionID, childID))
   }
