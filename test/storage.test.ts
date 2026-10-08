@@ -19,7 +19,7 @@ function vector(value: number): Float32Array {
   return new Float32Array(POTION_CODE_EMBEDDING_DIMENSIONS).fill(value)
 }
 
-test("Resource database initializes the complete v1 storage foundation", () => {
+test("Resource database initializes the complete current storage foundation", () => {
   const database = openResourceDatabase(":memory:")
 
   try {
@@ -46,6 +46,11 @@ test("Resource database initializes the complete v1 storage foundation", () => {
       readonly user_version: number
     }
     expect(schema.user_version).toBe(RESOURCE_SCHEMA_VERSION)
+
+    const columns = database.query("PRAGMA table_info(resources)").all() as
+      readonly { readonly name: string; readonly notnull: number }[]
+    expect(columns.find(({ name }) => name === "root_session_id")?.notnull).toBe(1)
+    expect(columns.some(({ name }) => name.includes("ttl") || name.includes("expires"))).toBe(false)
 
     const vec = database.query("SELECT vec_version() AS version").get() as {
       readonly version: string

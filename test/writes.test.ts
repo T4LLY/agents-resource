@@ -67,6 +67,7 @@ test("store creates Resource, Version 1, Sections, semantic allocation, and curr
     expect(result.version).toBe(1)
     expect(result.id).toMatch(/^node-graph-python000$/u)
     expect(getResourceRecord(database, result.id)?.currentVersion).toBe(1)
+    expect(getResourceRecord(database, result.id)?.rootSessionID).toBe("P")
     expect(getResourceVersionRecord(database, result.id, 1)?.body).toBe("# Alpha\nbody\n")
     expect(listIndexUnitRecords(database, result.id).map(({ version }) => version)).toEqual([1, 1])
 
@@ -197,6 +198,7 @@ test("apply appends one immutable Version, reclassifies content, and replaces cu
 
     expect(applied).toEqual({ id: stored.id, version: 2 })
     expect(getResourceRecord(database, stored.id)?.currentVersion).toBe(2)
+    expect(getResourceRecord(database, stored.id)?.rootSessionID).toBe("P")
     expect(getResourceVersionRecord(database, stored.id, 1)?.body).toBe("# Alpha\nold value\n")
     expect(getResourceVersionRecord(database, stored.id, 2)?.body).toBe("# Alpha\nnew value\n")
     expect(new Set(listIndexUnitRecords(database, stored.id).map(({ version }) => version))).toEqual(new Set([2]))

@@ -74,6 +74,7 @@ function createMarkdownFixture(database: ReturnType<typeof openResourceDatabase>
   insertResourceRecord(database, {
     id,
     spaceID,
+    rootSessionID: "A",
     createdAt: "2026-09-19T00:00:00.000Z",
     currentVersion: 1,
   })
@@ -195,6 +196,7 @@ test("JSON gets lexical current-Version membership but no semantic vector rows",
     insertResourceRecord(database, {
       id,
       spaceID,
+      rootSessionID: "A",
       createdAt: "2026-09-19T00:00:00.000Z",
       currentVersion: 1,
     })

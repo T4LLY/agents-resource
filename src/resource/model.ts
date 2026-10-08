@@ -10,6 +10,7 @@ export type ResourceMime = (typeof RESOURCE_MIME)[keyof typeof RESOURCE_MIME]
 export interface ResourceRecord {
   readonly id: string
   readonly space: ResourceSpace
+  readonly rootSessionID: string
   /** Persisted UTC instant. */
   readonly createdAt: string
   readonly currentVersion: number

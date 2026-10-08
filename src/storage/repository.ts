@@ -13,6 +13,7 @@ import {
 export interface NewResourceRecord {
   readonly id: string
   readonly spaceID: number
+  readonly rootSessionID: string
   readonly createdAt: string
   readonly currentVersion: number
 }
@@ -60,6 +61,7 @@ interface SpaceRow {
 
 interface ResourceRow extends SpaceRow {
   readonly resource_id: string
+  readonly root_session_id: string
   readonly created_at: string
   readonly current_version: number
 }
@@ -210,12 +212,15 @@ export function insertResourceRecord(
   record: NewResourceRecord,
 ): void {
   validatePositiveInteger(record.spaceID, "spaceID")
+  if (record.rootSessionID.trim() === "") {
+    throw new TypeError("rootSessionID must be a non-empty Session id")
+  }
   validatePositiveInteger(record.currentVersion, "currentVersion")
   database
     .query(
-      "INSERT INTO resources(id, space_id, created_at, current_version) VALUES (?, ?, ?, ?)",
+      "INSERT INTO resources(id, space_id, root_session_id, created_at, current_version) VALUES (?, ?, ?, ?, ?)",
     )
-    .run(record.id, record.spaceID, record.createdAt, record.currentVersion)
+    .run(record.id, record.spaceID, record.rootSessionID, record.createdAt, record.currentVersion)
 }
 
 /** Persist the exact source as UTF-8 bytes; no JSON or Markdown normalization occurs. */
@@ -252,6 +257,7 @@ export function getResourceRecord(
     .query(
       `SELECT
         r.id AS resource_id,
+        r.root_session_id,
         r.created_at,
         r.current_version,
         s.id,
@@ -269,6 +275,7 @@ export function getResourceRecord(
   return Object.freeze({
     id: row.resource_id,
     space: rowSpace(row),
+    rootSessionID: row.root_session_id,
     createdAt: row.created_at,
     currentVersion: validatePositiveInteger(row.current_version, "current_version"),
   })

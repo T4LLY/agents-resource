@@ -39,6 +39,7 @@ test("Resource identity and exact raw version content are stored separately", ()
     insertResourceRecord(database, {
       id: "node-graph-python000",
       spaceID,
+      rootSessionID: "A",
       createdAt: "2026-09-19T08:00:00.000Z",
       currentVersion: 1,
     })
@@ -57,6 +58,7 @@ test("Resource identity and exact raw version content are stored separately", ()
     expect(getResourceRecord(database, "node-graph-python000")).toEqual({
       id: "node-graph-python000",
       space: edgeSpace("A", "B"),
+      rootSessionID: "A",
       createdAt: "2026-09-19T08:00:00.000Z",
       currentVersion: 1,
     })
@@ -85,6 +87,7 @@ test("Resource versions preserve a leading U+FEFF and reject unpaired surrogates
     insertResourceRecord(database, {
       id,
       spaceID,
+      rootSessionID: "A",
       createdAt: "2026-09-19T08:00:00.000Z",
       currentVersion: 1,
     })

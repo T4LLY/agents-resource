@@ -39,7 +39,7 @@ function createBoundaryFixture(
     "INSERT INTO resource_id_allocations(resource_id, prefix, ordinal) VALUES (?, ?, ?)",
   )
   const insertResource = database.query(
-    "INSERT INTO resources(id, space_id, created_at, current_version) VALUES (?, ?, ?, 1)",
+    "INSERT INTO resources(id, space_id, root_session_id, created_at, current_version) VALUES (?, ?, 'A', ?, 1)",
   )
   const insertPrimaryVersion = database.query(
     `INSERT INTO resource_versions(
@@ -111,7 +111,7 @@ function createBoundaryFixture(
     "INSERT INTO resource_id_allocations(resource_id, prefix, ordinal) VALUES (?, ?, 0)",
   ).run(staleID, "semantic-boundary-stale")
   database.query(
-    "INSERT INTO resources(id, space_id, created_at, current_version) VALUES (?, ?, ?, 2)",
+    "INSERT INTO resources(id, space_id, root_session_id, created_at, current_version) VALUES (?, ?, 'A', ?, 2)",
   ).run(staleID, spaceID, "2026-01-01T00:00:00.000Z")
   const insertStaleVersion = database.query(
     `INSERT INTO resource_versions(

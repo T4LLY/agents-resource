@@ -111,3 +111,29 @@ export async function assertSpaceAccessible(
 
   throw new ResourceAuthorizationError()
 }
+
+/** Resolve the owning root without trusting a partial or cyclic Session chain. */
+export async function resolveRootSessionID(
+  sessionID: string,
+  topology: SessionTopology,
+): Promise<string> {
+  let current = requireCallerSessionID(sessionID)
+  const visited = new Set<string>()
+
+  for (;;) {
+    if (visited.has(current)) {
+      throw new Error(`Cyclic Session parent chain at ${current}`)
+    }
+    visited.add(current)
+
+    const session = await topology.get(current)
+    if (session.id !== current) {
+      throw new Error(`Unexpected Session identity when resolving root: ${current}`)
+    }
+    if (session.parentID === undefined) return current
+    if (session.parentID.trim() === "") {
+      throw new Error(`Invalid parent Session id for ${current}`)
+    }
+    current = session.parentID
+  }
+}

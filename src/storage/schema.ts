@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite"
 
 import { POTION_CODE_EMBEDDING_DIMENSIONS } from "./vector.js"
 
-export const RESOURCE_SCHEMA_VERSION = 1
+export const RESOURCE_SCHEMA_VERSION = 2
 
 const RESOURCE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS spaces (
@@ -62,12 +62,16 @@ CREATE TABLE IF NOT EXISTS resource_id_allocations (
 CREATE TABLE IF NOT EXISTS resources (
   id TEXT PRIMARY KEY REFERENCES resource_id_allocations(resource_id),
   space_id INTEGER NOT NULL REFERENCES spaces(id),
+  root_session_id TEXT NOT NULL CHECK (length(trim(root_session_id)) > 0),
   created_at TEXT NOT NULL,
   current_version INTEGER NOT NULL CHECK (current_version >= 1)
 );
 
 CREATE INDEX IF NOT EXISTS resources_space
 ON resources(space_id, id);
+
+CREATE INDEX IF NOT EXISTS resources_root_session
+ON resources(root_session_id, id);
 
 CREATE TABLE IF NOT EXISTS resource_versions (
   resource_id TEXT NOT NULL REFERENCES resources(id),
@@ -139,7 +143,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_vec USING vec0(
 );
 `
 
-/** Initialize the v1 schema after sqlite-vec has been loaded. */
+/** Initialize the current schema after sqlite-vec has been loaded. */
 export function initializeResourceSchema(database: Database): void {
   const row = database.query("PRAGMA user_version").get() as
     | { readonly user_version?: unknown }

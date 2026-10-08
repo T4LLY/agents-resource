@@ -49,6 +49,7 @@ function storeFixture(
   insertResourceRecord(database, {
     id,
     spaceID,
+    rootSessionID: "A",
     createdAt: "2026-09-19T08:00:00.000Z",
     currentVersion: 1,
   })
@@ -210,6 +211,7 @@ test("persisted edge Resources require the same current parent-child topology", 
     insertResourceRecord(database, {
       id,
       spaceID,
+      rootSessionID: "A",
       createdAt: "2026-09-19T08:00:00.000Z",
       currentVersion: 1,
     })
