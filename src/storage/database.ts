@@ -40,8 +40,10 @@ export function workspaceResourceDatabasePath(worktree: string): string {
 /** Lazily keep one Resource database open per canonical OpenCode worktree. */
 export class WorkspaceResourceDatabases {
   readonly #databases = new Map<string, Database>()
+  #closed = false
 
   get(worktree: string): Database {
+    if (this.#closed) throw new Error("Workspace Resource databases are closed")
     const path = workspaceResourceDatabasePath(worktree)
     const current = this.#databases.get(path)
     if (current !== undefined) return current
@@ -53,6 +55,7 @@ export class WorkspaceResourceDatabases {
   }
 
   close(): void {
+    this.#closed = true
     for (const database of this.#databases.values()) database.close()
     this.#databases.clear()
   }
