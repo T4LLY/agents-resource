@@ -105,6 +105,7 @@ export function createResourceOpenCodePlugin(
   const cleanups = new WeakMap<ResourceOpenCodeHost, () => Promise<void>>()
   return createOpenCodeResourcePlugin({
     id: runtime.id,
+    v2ToolNamespace: { name: "resource", description: "Session-scoped Resource tools" },
     createTools(host) {
       const databases = new WorkspaceResourceDatabases()
       const startupByPath = new Map<string, Promise<void>>()

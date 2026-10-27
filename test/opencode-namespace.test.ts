@@ -1,0 +1,156 @@
+import { expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import { createResourceOpenCodePlugin } from "../src/index.js"
+import type { Model2VecModel } from "../src/resource/semantic-id/model2vec.js"
+import { PotionSemanticBaseGenerator } from "../src/resource/semantic-id/tags.js"
+
+const names = [
+  "store", "apply", "diff", "get", "info", "sections", "slice", "lines",
+  "search", "query", "like",
+]
+
+function plugin() {
+  const model: Model2VecModel = {
+    modelID: "namespace-test-model",
+    dimensions: 256,
+    tokens: ["node", "graph", "python", "resource"],
+    encode() {
+      const vector = new Float64Array(256)
+      vector[0] = 1
+      return vector
+    },
+    effectiveVocabularyVector(_tokenID, target) {
+      target.fill(0)
+      target[0] = 1
+    },
+  }
+  return createResourceOpenCodePlugin({
+    id: "resource-namespace-test",
+    countTokens: (source) => Array.from(source).length,
+    semanticIDs: new PotionSemanticBaseGenerator(model),
+    model,
+    ranking: { rrfRankConstant: 60 },
+  })
+}
+
+interface V2Tool {
+  readonly name: string
+  readonly options?: { readonly namespace?: string; readonly codemode?: boolean }
+  execute(
+    args: Readonly<Record<string, unknown>>,
+    context: { readonly sessionID: string; readonly messageID: string; readonly agent: string },
+  ): Promise<{ readonly content?: string }>
+}
+
+test("Resource V1 retains all eleven legacy names", async () => {
+  const instance = plugin()
+  const hooks = await instance.server({
+    client: { session: { async get() { return { data: { id: "A" } } } } },
+  }) as {
+    readonly tool: Readonly<Record<string, unknown>>
+    dispose(): Promise<void>
+  }
+  try {
+    expect(Object.keys(hooks.tool)).toEqual(names)
+    expect(Object.keys(hooks.tool)).not.toContain("resource_store")
+  } finally {
+    await hooks.dispose()
+  }
+})
+
+test("Resource V2 registers and executes eleven direct namespaced tools", async () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-resource-namespace-"))
+  const instance = plugin()
+  const tools = new Map<string, V2Tool>()
+  let namespaceCalls = 0
+  let disposed = false
+  let namespace = ""
+  try {
+    const cleanup = await instance.setup({
+      session: {
+        async get({ sessionID }: { readonly sessionID: string }) {
+          return { id: sessionID, location: { directory: root, workspaceID: "namespace-test" } }
+        },
+      },
+      tool: {
+        transform(callback: (editor: {
+          namespace(namespace: { name: string; description: string }): void
+          add(tool: V2Tool): void
+        }) => void) {
+          callback({
+            namespace(value) {
+              namespaceCalls += 1
+              namespace = value.name
+              expect(value).toEqual({
+                name: "resource", description: "Session-scoped Resource tools",
+              })
+            },
+            add(tool) {
+              expect(tool.options).toEqual({ namespace: "resource", codemode: false })
+              tools.set(`${namespace}_${tool.name}`, tool)
+            },
+          })
+          return {
+            dispose() {
+              disposed = true
+              tools.clear()
+            },
+          }
+        },
+      },
+    })
+    try {
+      expect(namespaceCalls).toBe(1)
+      expect([...tools.keys()]).toEqual(names.map((name) => `resource_${name}`))
+      const context = { sessionID: "A", messageID: "message-A", agent: "worker" }
+      const stored = await tools.get("resource_store")!.execute(
+        { scope: "self", content: "# Resource\nContents\n" }, context,
+      )
+      const resource = JSON.parse(stored.content ?? "null") as { readonly id: string; readonly version: number }
+      expect(resource.version).toBe(1)
+      const result = await tools.get("resource_get")!.execute({ id: resource.id }, context)
+      expect(result.content).toBe("# Resource\nContents\n")
+    } finally {
+      await cleanup?.()
+    }
+    expect(disposed).toBe(true)
+    expect(tools.size).toBe(0)
+  } finally {
+    Bun.gc(true)
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  }
+})
+
+test("Resource V2 fails closed if native namespaces are absent", async () => {
+  const instance = plugin()
+  const namesWithoutNamespace: string[] = []
+  let setupError: unknown
+  try {
+    await instance.setup({
+      session: {
+        async get({ sessionID }: { readonly sessionID: string }) {
+          return { id: sessionID, location: { directory: "/test", workspaceID: "test" } }
+        },
+      },
+      tool: {
+        transform(callback: (editor: { add(tool: V2Tool): void }) => void) {
+          callback({ add(tool) { namesWithoutNamespace.push(tool.name) } })
+          return { dispose() {} }
+        },
+      },
+    })
+  } catch (error) {
+    setupError = error
+  }
+  expect(setupError).toBeInstanceOf(Error)
+  expect((setupError as Error).message).toBe("OpenCode v2 adapter setup failed")
+  expect((setupError as Error).cause).toMatchObject({
+    name: "InvalidHostContextError",
+    message: "OpenCode v2 ToolEditor.namespace is unavailable",
+  })
+  expect(namesWithoutNamespace).toEqual([])
+})

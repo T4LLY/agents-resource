@@ -70,6 +70,7 @@ export interface ResourceOpenCodeHost {
 
 export interface OpenCodeResourcePluginOptions {
   readonly id: string
+  readonly v2ToolNamespace?: { readonly name: string; readonly description: string }
   createTools(host: ResourceOpenCodeHost): ResourceToolRegistration
   cleanup?(host: ResourceOpenCodeHost): void | Promise<void>
 }
@@ -83,6 +84,7 @@ export function createOpenCodeResourcePlugin(
 ): OpenCodeServerPluginModule {
   return createOpenCodeServerPlugin({
     id: options.id,
+    ...(options.v2ToolNamespace === undefined ? {} : { v2ToolNamespace: options.v2ToolNamespace }),
     requiredCapabilities: [
       ...(options.cleanup === undefined ? [] : [CAPABILITIES.serverLifecycle]),
       CAPABILITIES.sessionInspection,

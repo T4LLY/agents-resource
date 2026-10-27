@@ -111,8 +111,12 @@ async function setupV2Store(
       },
     },
     tool: {
-      transform(callback: (editor: { add(tool: V2StoreTool): void }) => void) {
+      transform(callback: (editor: {
+        namespace(namespace: { name: string; description: string }): void
+        add(tool: V2StoreTool): void
+      }) => void) {
         callback({
+          namespace(namespace) { expect(namespace.name).toBe("resource") },
           add(tool) {
             if (tool.name === "store") storeTool = tool
           },

@@ -91,8 +91,14 @@ async function startV2(
       },
     },
     tool: {
-      transform(callback: (input: { add(tool: V2Tool): void }) => void) {
-        callback({ add(tool) { tools.set(tool.name, tool) } })
+      transform(callback: (input: {
+        namespace(namespace: { name: string; description: string }): void
+        add(tool: V2Tool): void
+      }) => void) {
+        callback({
+          namespace(namespace) { expect(namespace.name).toBe("resource") },
+          add(tool) { tools.set(tool.name, tool) },
+        })
         return { dispose() {} }
       },
     },
