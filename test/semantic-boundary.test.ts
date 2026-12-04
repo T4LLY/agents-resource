@@ -33,6 +33,7 @@ const dependencies = {
 function createBoundaryFixture(
   database: ReturnType<typeof openResourceDatabase>,
   count: number,
+  sectionEmbedding: (index: number) => Float32Array = () => embedding,
 ): { readonly spaceID: number; readonly ids: readonly string[] } {
   const spaceID = ensureResourceSpace(database, selfSpace("A"))
   const insertAllocation = database.query(
@@ -73,7 +74,7 @@ function createBoundaryFixture(
       const unit = database.query("SELECT id FROM index_units WHERE resource_id = ?").get(id) as {
         readonly id: number
       }
-      insertSectionVector.run(unit.id, spaceID, embedding)
+      insertSectionVector.run(unit.id, spaceID, sectionEmbedding(index))
     }
   })()
 
@@ -182,6 +183,40 @@ test("semantic KNN batches all eligible vectors beyond 4096 and preserves filter
       dependencies,
     )
     expect(similar.map(({ id }) => id)).toEqual(ids.slice(4090, 4096))
+  } finally {
+    database.close()
+  }
+})
+
+
+test("zero vectors do not contribute semantic ranks, including persisted legacy vectors", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const zero = new Float32Array(256)
+    zero[0] = -0
+    const { spaceID, ids } = createBoundaryFixture(database, 2, (index) =>
+      index === 0 ? zero : embedding,
+    )
+    expect(findSemanticCandidates(database, spaceID, zero)).toEqual([])
+    expect(findSemanticCandidates(database, spaceID, embedding, "section")).toMatchObject([
+      { resourceID: ids[1], distance: 0 },
+    ])
+    expect(findSemanticCandidates(database, spaceID, embedding, "section", ids[0])).toEqual([])
+
+    // A zero-vector candidate remains discoverable via its lexical index.
+    database.query(
+      "INSERT INTO search_fts(rowid, index_unit_id, space_id, text) VALUES (1, 1, ?, 'x')",
+    ).run(spaceID)
+    const zeroDependencies = {
+      ...dependencies,
+      model: { ...model, encode: () => Float64Array.from(zero) },
+    }
+    const scoped = await queryResources(database, "A", { scope: "self", query: "x" }, zeroDependencies)
+    expect(scoped).toMatchObject([{ id: ids[0], score: 1 / 61 }])
+    const single = await queryResources(database, "A", { id: ids[0]!, query: "x" }, zeroDependencies)
+    expect(single).toMatchObject([{ section: 0, score: 1 / 61 }])
+    expect(await findSimilarResources(database, "A", { id: ids[1]!, section: 0 }, dependencies)).toEqual([])
+    expect(await findSimilarResources(database, "A", { id: ids[0]!, section: 0 }, zeroDependencies)).toEqual([])
   } finally {
     database.close()
   }

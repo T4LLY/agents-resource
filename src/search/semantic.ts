@@ -166,6 +166,7 @@ interface SemanticCandidateRow {
   readonly section_index: number | null
   readonly tokens: number
   readonly distance: number
+  readonly embedding_norm: number
 }
 
 function semanticCandidate(row: SemanticCandidateRow): SemanticIndexCandidate {
@@ -242,6 +243,9 @@ export function findSemanticCandidates(
       `Semantic query requires ${POTION_CODE_EMBEDDING_DIMENSIONS} dimensions`,
     )
   }
+  // A zero query has no direction; it cannot contribute semantic ranks.
+  if (embedding.every((value) => value === 0)) return Object.freeze([])
+
   const eligibleIDs = eligibleSemanticIndexUnitIDs(database, spaceID, kind, resourceID)
   const candidates: SemanticIndexCandidate[] = []
   for (let offset = 0; offset < eligibleIDs.length; offset += 4096) {
@@ -256,7 +260,8 @@ export function findSemanticCandidates(
           index_units.unit_kind,
           index_units.section_index,
           COALESCE(sections.tokens, index_units.tokens) AS tokens,
-          search_vec.distance
+          search_vec.distance,
+          vec_distance_L2(search_vec.embedding, vec_f32(zeroblob(${POTION_CODE_EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT}))) AS embedding_norm
          FROM search_vec
          JOIN index_units ON index_units.id = search_vec.index_unit_id
          JOIN resources ON resources.id = index_units.resource_id
@@ -282,7 +287,10 @@ export function findSemanticCandidates(
         batch.length,
       ) as
       readonly SemanticCandidateRow[]
-    candidates.push(...rows.map(semanticCandidate))
+    // Filter after KNN because every eligible ID in the batch has a slot.
+    // This also excludes zero vectors persisted by older versions without
+    // changing index membership, the embedding cache, or lexical retrieval.
+    candidates.push(...rows.filter((row) => row.embedding_norm !== 0).map(semanticCandidate))
   }
 
   candidates.sort((left, right) => {
