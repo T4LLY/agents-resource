@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import { join } from "node:path"
 
@@ -8,6 +9,12 @@ const SAFETENSORS_FILENAME = "model.safetensors"
 const TOKENIZER_FILENAME = "tokenizer.json"
 const CONFIG_FILENAME = "config.json"
 const EPSILON = 1e-32
+// Bump when encoding, tensor interpretation, normalization, or tokenizer implementation changes.
+const ENCODER_REVISION = "model2vec-v1/tokenizers-0.2.0"
+
+function fingerprintBytes(bytes: Uint8Array | string): string {
+  return createHash("sha256").update(bytes).digest("hex")
+}
 
 type TensorDType = "F16" | "F32" | "F64" | "I32" | "I64"
 
@@ -34,6 +41,8 @@ interface TokenizerLike {
 
 export interface Model2VecModel {
   readonly modelID: string
+  /** Stable identity of all model data and encoding behavior. */
+  readonly embeddingFingerprint: string
   readonly dimensions: number
   readonly tokens: readonly string[]
   readonly unknownTokenID?: number
@@ -211,6 +220,7 @@ function findTensor(
 }
 
 async function loadSafetensors(path: string): Promise<{
+  readonly fingerprint: string
   readonly embedding: NumericTensor
   readonly mapping?: NumericTensor
   readonly weights?: NumericTensor
@@ -235,6 +245,7 @@ async function loadSafetensors(path: string): Promise<{
   const weightsEntry = findTensor(header, ["weights"])
 
   return {
+    fingerprint: fingerprintBytes(bytes),
     embedding: parseNumericTensor(bytes, dataStart, embeddingMetadata, embeddingName),
     ...(mappingEntry === undefined
       ? {}
@@ -271,6 +282,7 @@ function unknownTokenID(tokenizerJSON: unknown, tokenizer: TokenizerLike): numbe
 
 class LoadedModel2Vec implements Model2VecModel {
   readonly modelID = POTION_CODE_MODEL_ID
+  readonly embeddingFingerprint: string
   readonly dimensions: number
   readonly tokens: readonly string[]
   readonly unknownTokenID?: number
@@ -283,6 +295,7 @@ class LoadedModel2Vec implements Model2VecModel {
   readonly #normalize: boolean
 
   constructor(input: {
+    readonly embeddingFingerprint: string
     readonly tokenizer: TokenizerLike
     readonly tokens: readonly string[]
     readonly unknownTokenID?: number
@@ -327,6 +340,7 @@ class LoadedModel2Vec implements Model2VecModel {
       }
     }
 
+    this.embeddingFingerprint = input.embeddingFingerprint
     this.dimensions = dimensions
     this.tokens = input.tokens
     this.#embedding = input.embedding.data
@@ -408,6 +422,12 @@ export async function loadPotionCodeModel(directory: string): Promise<Model2VecM
   const unknownID = unknownTokenID(tokenizerJSON as ParsedTokenizerModel, tokenizer)
 
   return new LoadedModel2Vec({
+    embeddingFingerprint: fingerprintBytes(JSON.stringify([
+      ENCODER_REVISION,
+      fingerprintBytes(tokenizerText),
+      fingerprintBytes(configText),
+      tensors.fingerprint,
+    ])),
     tokenizer,
     tokens,
     ...(unknownID === undefined ? {} : { unknownTokenID: unknownID }),

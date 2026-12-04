@@ -24,6 +24,7 @@ function syntheticModel(input: {
   const dimensions = input.query.length
   return {
     modelID: "synthetic-houbridge-golden",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions,
     tokens: input.tokens,
     ...(input.unknownTokenID === undefined ? {} : { unknownTokenID: input.unknownTokenID }),

@@ -16,6 +16,7 @@ const names = [
 function plugin() {
   const model: Model2VecModel = {
     modelID: "namespace-test-model",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens: ["node", "graph", "python", "resource"],
     encode() {

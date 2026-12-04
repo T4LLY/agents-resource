@@ -17,6 +17,8 @@ import {
   getResourceSpaceID,
   getResourceVersionMetadataRecord,
 } from "../storage/repository.js"
+import type { MarkdownFragmenter } from "./fragment.js"
+import { withCurrentSemanticProfile } from "./semantic-profile.js"
 import { findLexicalCandidates } from "./lexical.js"
 import {
   reciprocalRankFusion,
@@ -35,6 +37,7 @@ export interface QueryDependencies {
   readonly topology: SessionTopology
   readonly model: Model2VecModel
   readonly ranking: QueryRankingPolicy
+  readonly fragmenter?: MarkdownFragmenter
 }
 
 export type ScopedQueryInput = ResourceScopeSelector & {
@@ -163,21 +166,23 @@ async function queryScope(
   const spaceID = findResourceSpaceID(database, space)
   if (spaceID === undefined) return Object.freeze([])
 
-  const lexical = collapseRankedUnits(
-    findLexicalCandidates(database, spaceID, input.query),
-  )
-  const semantic = collapseRankedUnits(
-    findSemanticCandidates(
-      database,
-      spaceID,
-      encodeSemanticText(dependencies.model, input.query),
-    ),
-  )
-  const fused = reciprocalRankFusion(
-    [lexical, semantic],
-    dependencies.ranking.rrfRankConstant,
-  )
-  return collapseResources(fused)
+  return withCurrentSemanticProfile(database, spaceID, dependencies.model, dependencies.fragmenter, undefined, () => {
+    const lexical = collapseRankedUnits(
+      findLexicalCandidates(database, spaceID, input.query),
+    )
+    const semantic = collapseRankedUnits(
+      findSemanticCandidates(
+        database,
+        spaceID,
+        encodeSemanticText(dependencies.model, input.query),
+      ),
+    )
+    const fused = reciprocalRankFusion(
+      [lexical, semantic],
+      dependencies.ranking.rrfRankConstant,
+    )
+    return collapseResources(fused)
+  })
 }
 
 async function queryOneResource(
@@ -213,38 +218,40 @@ async function queryOneResource(
     candidate.version === selected.version.version &&
     candidate.sectionIndex !== undefined
 
-  const lexical = collapseRankedUnits(
-    findLexicalCandidates(database, spaceID, input.query, selected.resource.id),
-    belongsToSection,
-  )
-  const semantic = collapseRankedUnits(
-    findSemanticCandidates(
-      database,
-      spaceID,
-      encodeSemanticText(dependencies.model, input.query),
-      undefined,
-      selected.resource.id,
-    ),
-    belongsToSection,
-  )
-  const fused = reciprocalRankFusion(
-    [lexical, semantic],
-    dependencies.ranking.rrfRankConstant,
-  )
+  return withCurrentSemanticProfile(database, spaceID, dependencies.model, dependencies.fragmenter, selected.resource.id, () => {
+    const lexical = collapseRankedUnits(
+      findLexicalCandidates(database, spaceID, input.query, selected.resource.id),
+      belongsToSection,
+    )
+    const semantic = collapseRankedUnits(
+      findSemanticCandidates(
+        database,
+        spaceID,
+        encodeSemanticText(dependencies.model, input.query),
+        undefined,
+        selected.resource.id,
+      ),
+      belongsToSection,
+    )
+    const fused = reciprocalRankFusion(
+      [lexical, semantic],
+      dependencies.ranking.rrfRankConstant,
+    )
 
-  return Object.freeze(
-    fused.map((candidate) => {
-      const section = candidate.value.sectionIndex
-      if (section === undefined) {
-        throw new Error("single-Resource query produced a non-Section candidate")
-      }
-      return Object.freeze({
-        section,
-        tokens: candidate.value.tokens,
-        score: candidate.score,
-      })
-    }),
-  )
+    return Object.freeze(
+      fused.map((candidate) => {
+        const section = candidate.value.sectionIndex
+        if (section === undefined) {
+          throw new Error("single-Resource query produced a non-Section candidate")
+        }
+        return Object.freeze({
+          section,
+          tokens: candidate.value.tokens,
+          score: candidate.score,
+        })
+      }),
+    )
+  })
 }
 
 export async function queryResources(

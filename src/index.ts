@@ -84,10 +84,12 @@ export function createResourceToolRegistration(
       topology: host.topology,
       model: runtime.model,
       ranking: runtime.ranking,
+      ...(runtime.fragmenter === undefined ? {} : { fragmenter: runtime.fragmenter }),
     }),
     like: createLikeResourceTool(runtime.database, {
       topology: host.topology,
       model: runtime.model,
+      ...(runtime.fragmenter === undefined ? {} : { fragmenter: runtime.fragmenter }),
     }),
   })
 }

@@ -4,6 +4,8 @@ import { selfSpace } from "../src/auth/space.js"
 import { extractMarkdownSections } from "../src/document/markdown.js"
 import type { Model2VecModel } from "../src/resource/semantic-id/model2vec.js"
 import { indexCurrentResourceVersion } from "../src/resource/version.js"
+import { initializeResourceSchema } from "../src/storage/schema.js"
+import { queryResources } from "../src/search/query.js"
 import { openResourceDatabase } from "../src/storage/database.js"
 import {
   ensureResourceSpace,
@@ -13,13 +15,14 @@ import {
   listIndexUnitRecords,
 } from "../src/storage/repository.js"
 import { INDEX_UNIT_KIND, type MarkdownFragmenter } from "../src/search/fragment.js"
-import { encodeSemanticText, findSemanticCandidates } from "../src/search/semantic.js"
+import { embeddingProfile, encodeSemanticText, findSemanticCandidates, getOrCreateCachedEmbedding } from "../src/search/semantic.js"
 
 const countTokens = (source: string): number => Array.from(source).length
 
 function model(): Model2VecModel {
   return {
     modelID: "test-index-model",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens: [],
     encode(text) {
@@ -241,6 +244,85 @@ test("stale vector rows cannot consume current semantic candidate slots", () => 
     expect(
       findSemanticCandidates(database, spaceID, queryEmbedding, INDEX_UNIT_KIND.section),
     ).toHaveLength(2)
+  } finally {
+    database.close()
+  }
+})
+
+const refreshTopology = { async get(id: string) { return { id } } }
+
+function changedModel(): Model2VecModel {
+  return {
+    ...model(),
+    embeddingFingerprint: "test-encoder-v2",
+    encode() {
+      const output = new Float64Array(256)
+      output[10] = 1
+      return output
+    },
+  }
+}
+
+test("schema 2 vectors and legacy cache are refreshed without changing fragment or lexical membership", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const id = createMarkdownFixture(database)
+    const oldModel = model()
+    indexCurrentResourceVersion(database, id, oldModel, { fragmenter })
+    const units = listIndexUnitRecords(database, id)
+    const lexical = database.query("SELECT * FROM search_fts ORDER BY rowid").all()
+    const oldCacheCount = count(database, "embedding_cache")
+    database.exec("UPDATE embedding_cache SET profile = 'test-index-model:256'")
+    database.exec("ALTER TABLE index_units DROP COLUMN embedding_profile")
+    database.exec("PRAGMA user_version = 2")
+    initializeResourceSchema(database)
+    expect(database.query("PRAGMA user_version").get()).toEqual({ user_version: 3 })
+    expect(database.query("SELECT DISTINCT embedding_profile FROM index_units").all()).toEqual([{ embedding_profile: null }])
+
+    const active = changedModel()
+    const dependencies = { topology: refreshTopology, model: active, fragmenter, ranking: { rrfRankConstant: 60 } }
+    await queryResources(database, "A", { scope: "self", query: "first" }, dependencies)
+    expect(listIndexUnitRecords(database, id)).toEqual(units)
+    expect(database.query("SELECT * FROM search_fts ORDER BY rowid").all()).toEqual(lexical)
+    expect(database.query("SELECT DISTINCT embedding_profile FROM index_units").all()).toEqual([{ embedding_profile: embeddingProfile(active) }])
+    expect(count(database, "embedding_cache")).toBe(oldCacheCount * 2)
+    const candidates = findSemanticCandidates(database, ensureResourceSpace(database, selfSpace("A")), encodeSemanticText(active, "first"))
+    expect(candidates).toHaveLength(6)
+    expect(candidates.every(({ distance }) => distance === 0)).toBe(true)
+    await queryResources(database, "A", { scope: "self", query: "first" }, dependencies)
+    expect(count(database, "embedding_cache")).toBe(oldCacheCount * 2)
+  } finally {
+    database.close()
+  }
+})
+
+test("same model name and dimensions do not reuse a different encoder's cached vector", () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const first = getOrCreateCachedEmbedding(database, model(), "identity", "text")
+    const second = getOrCreateCachedEmbedding(database, changedModel(), "identity", "text")
+    expect(first[0]).toBe(1)
+    expect(second[0]).toBe(0)
+    expect(second[10]).toBe(1)
+    expect(count(database, "embedding_cache")).toBe(2)
+  } finally {
+    database.close()
+  }
+})
+
+test("failed fragment reconstruction rolls back all vector and cache changes", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const id = createMarkdownFixture(database)
+    indexCurrentResourceVersion(database, id, model(), { fragmenter })
+    const oldCount = count(database, "embedding_cache")
+    const oldProfile = embeddingProfile(model())
+    await expect(queryResources(database, "A", { scope: "self", query: "first" }, {
+      topology: refreshTopology, model: changedModel(), ranking: { rrfRankConstant: 60 },
+    })).rejects.toThrow("original Fragmenter")
+    expect(database.query("SELECT DISTINCT embedding_profile FROM index_units").all()).toEqual([{ embedding_profile: oldProfile }])
+    expect(count(database, "search_vec")).toBe(6)
+    expect(count(database, "embedding_cache")).toBe(oldCount)
   } finally {
     database.close()
   }

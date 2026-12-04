@@ -3,7 +3,7 @@ import { expect, test } from "bun:test"
 import { selfSpace } from "../src/auth/space.js"
 import { findSimilarResources } from "../src/search/like.js"
 import { queryResources } from "../src/search/query.js"
-import { findSemanticCandidates } from "../src/search/semantic.js"
+import { embeddingProfile, findSemanticCandidates } from "../src/search/semantic.js"
 import { openResourceDatabase } from "../src/storage/database.js"
 import { ensureResourceSpace } from "../src/storage/repository.js"
 
@@ -12,6 +12,7 @@ embedding[0] = 1
 
 const model = {
   modelID: "semantic-boundary-test",
+  embeddingFingerprint: "test-encoder-v1",
   dimensions: 256,
   tokens: [],
   encode: () => Float64Array.from(embedding),
@@ -138,6 +139,7 @@ function createBoundaryFixture(
   }
   insertExtraVector.run(staleUnit.id, spaceID, "section", embedding)
 
+  database.query("UPDATE index_units SET embedding_profile = ?").run(embeddingProfile(model))
   return { spaceID, ids }
 }
 

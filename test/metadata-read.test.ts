@@ -50,6 +50,7 @@ function observeQueries(database: Database): {
 function model(): Model2VecModel {
   return {
     modelID: "metadata-read-test",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens: ["node", "graph", "python", "resource"],
     encode() {

@@ -24,6 +24,7 @@ import {
 } from "../search/lexical.js"
 import {
   deleteSemanticIndexRows,
+  embeddingProfile,
   getOrCreateCachedEmbedding,
   insertSemanticIndexRow,
 } from "../search/semantic.js"
@@ -240,6 +241,7 @@ interface PreparedIndexUnit {
 export interface PreparedResourceVersionIndex {
   readonly resourceID: string
   readonly version: number
+  readonly profile: string | undefined
   readonly units: readonly PreparedIndexUnit[]
 }
 
@@ -279,6 +281,7 @@ export function prepareResourceVersionIndex(
   return Object.freeze({
     resourceID: version.resourceID,
     version: version.version,
+    profile: units.some((unit) => unit.semantic) ? embeddingProfile(model) : undefined,
     units: prepareIndexUnits(database, model, units),
   })
 }
@@ -329,7 +332,8 @@ export function replaceResourceVersionIndex(
       if (item.embedding === undefined) {
         throw new Error("Prepared semantic index unit is missing its embedding")
       }
-      insertSemanticIndexRow(database, indexUnitID, spaceID, unit.kind, item.embedding)
+      if (prepared.profile === undefined) throw new Error("Prepared semantic index profile is missing")
+      insertSemanticIndexRow(database, indexUnitID, spaceID, unit.kind, item.embedding, prepared.profile)
     }
   }
 }

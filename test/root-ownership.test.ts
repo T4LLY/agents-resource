@@ -26,6 +26,7 @@ const topology: SessionTopology = {
 function model(): Model2VecModel {
   return {
     modelID: "root-ownership-test",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens: ["node", "graph", "python", "resource"],
     encode() {

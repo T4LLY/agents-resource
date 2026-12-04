@@ -17,6 +17,7 @@ function model(): Model2VecModel {
   const tokens = ["node", "graph", "python", "resource"] as const
   return {
     modelID: "lifecycle-test-model",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens,
     encode() {

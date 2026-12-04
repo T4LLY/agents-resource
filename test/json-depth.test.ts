@@ -15,6 +15,7 @@ const topology = { async get(sessionID: string) { return { id: sessionID } } }
 function model(): Model2VecModel {
   return {
     modelID: "json-depth-test",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens: ["node", "graph", "python", "resource"],
     encode() {

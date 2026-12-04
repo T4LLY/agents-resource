@@ -8,6 +8,7 @@ import { indexCurrentResourceVersion } from "../src/resource/version.js"
 import { findLexicalCandidates } from "../src/search/lexical.js"
 import { findSimilarResources } from "../src/search/like.js"
 import { queryResources } from "../src/search/query.js"
+import { embeddingProfile } from "../src/search/semantic.js"
 import { reciprocalRankFusion } from "../src/search/rank.js"
 import { openResourceDatabase } from "../src/storage/database.js"
 import {
@@ -37,6 +38,7 @@ function normalized(values: readonly number[]): Float64Array {
 function model(): Model2VecModel {
   return {
     modelID: "ranking-test-model",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens: [],
     encode(text) {
@@ -427,6 +429,27 @@ test("section like compares Section embeddings and returns the best Section per 
     )
     expect(hits[0]).toMatchObject({ id: "candidate-sections000", section: 0 })
     expect(hits.filter(({ id }) => id === "candidate-sections000")).toHaveLength(1)
+  } finally {
+    database.close()
+  }
+})
+
+test("query and like refresh only currently authorized spaces for a changed embedding profile", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    storeMarkdown(database, "refresh-seed", selfSpace("A"), "# alpha\nseed")
+    storeMarkdown(database, "refresh-peer", edgeSpace("A", "C"), "# alpha\npeer")
+    storeMarkdown(database, "refresh-private", selfSpace("S"), "# alpha\nprivate")
+    const active = { ...model(), embeddingFingerprint: "test-encoder-v2" }
+    const next = { ...dependencies, model: active }
+    const profiles = (id: string) => database.query("SELECT DISTINCT embedding_profile FROM index_units WHERE resource_id = ?").all(id)
+    await queryResources(database, "A", { scope: "self", query: "alpha" }, next)
+    expect(profiles("refresh-seed")).toEqual([{ embedding_profile: embeddingProfile(active) }])
+    expect(profiles("refresh-peer")).toEqual([{ embedding_profile: embeddingProfile(model()) }])
+    const hits = await findSimilarResources(database, "A", { id: "refresh-seed" }, next)
+    expect(hits.map(({ id }) => id)).toEqual(["refresh-peer"])
+    expect(profiles("refresh-peer")).toEqual([{ embedding_profile: embeddingProfile(active) }])
+    expect(profiles("refresh-private")).toEqual([{ embedding_profile: embeddingProfile(model()) }])
   } finally {
     database.close()
   }

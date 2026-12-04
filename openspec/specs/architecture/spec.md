@@ -290,6 +290,16 @@ The Resource database SHALL persist an embedding cache keyed by the deterministi
 
 A cache hit SHALL NOT by itself make a Resource or Section searchable; searchable index membership SHALL still follow the current Version/index lifecycle and authorization-constrained query semantics.
 
+The embedding profile SHALL include a stable fingerprint of the exact model artifacts and encoding behavior in addition to the model identity and dimensions. The production loader SHALL fingerprint tokenizer, configuration, and tensor contents and include an encoder revision that changes with encoding behavior or tokenizer dependency updates. Injected models SHALL supply their own stable embedding fingerprint.
+
+Searchable semantic index units SHALL record their embedding profile. Before comparing vectors, `query` and `like` SHALL refresh incompatible or unversioned current vectors only within the already-authorized retrieval scope. Profile validation and retrieval SHALL use a consistent database snapshot. Refresh SHALL be atomic within that scope and SHALL preserve Resource identities, immutable Versions, persisted Sections, index-unit membership and lexical rows. Legacy cache entries SHALL NOT be reused under a new profile. When an existing Fragment cannot be reconstructed with its original content identity, the refresh SHALL fail without committing partial changes rather than silently changing the index.
+
+#### Scenario: Embedding artifacts or encoder change
+- **WHEN** the active embedding fingerprint changes or a current vector has no recorded profile
+- **THEN** the authorized semantic retrieval scope is refreshed before ranking
+- **AND** incompatible vectors are not compared with the active embedding
+- **AND** unrelated scopes and immutable Resource data remain unchanged
+
 #### Scenario: Unchanged content is indexed again
 - **WHEN** an unchanged Markdown Section or Fragment has a reusable embedding for the active embedding profile
 - **THEN** embedding generation may reuse the cached vector

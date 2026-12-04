@@ -14,6 +14,7 @@ import {
 function plugin() {
   const model: Model2VecModel = {
     modelID: "root-startup-test",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens: ["resource"],
     encode() {

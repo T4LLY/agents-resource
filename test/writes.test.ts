@@ -18,6 +18,7 @@ function model(options: {
   const tokens = ["node", "graph", "python", "resource"] as const
   return {
     modelID: options.modelID ?? "write-test-model",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens,
     encode(text) {

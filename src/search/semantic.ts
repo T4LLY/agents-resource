@@ -60,7 +60,10 @@ export function embeddingProfile(model: Model2VecModel): string {
       `Resource semantic index requires ${POTION_CODE_EMBEDDING_DIMENSIONS} dimensions, received ${model.dimensions}`,
     )
   }
-  return `${model.modelID}:${model.dimensions}`
+  if (typeof model.embeddingFingerprint !== "string" || model.embeddingFingerprint.trim().length === 0) {
+    throw new Error("Embedding fingerprint must not be empty")
+  }
+  return JSON.stringify(["embedding-profile-v1", model.modelID, model.dimensions, model.embeddingFingerprint])
 }
 
 /**
@@ -129,6 +132,7 @@ export function insertSemanticIndexRow(
   spaceID: number,
   kind: IndexUnitKind,
   embedding: Float32Array,
+  profile: string,
 ): void {
   positiveInteger(indexUnitID, "indexUnitID")
   positiveInteger(spaceID, "spaceID")
@@ -138,6 +142,8 @@ export function insertSemanticIndexRow(
        VALUES (?, ?, ?, vec_f32(?))`,
     )
     .run(indexUnitID, spaceID, kind, embedding)
+  database.query("UPDATE index_units SET embedding_profile = ? WHERE id = ?")
+    .run(profile, indexUnitID)
 }
 
 /** Remove searchable vector membership while the owning index-unit rows still exist. */

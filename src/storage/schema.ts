@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite"
 
 import { POTION_CODE_EMBEDDING_DIMENSIONS } from "./vector.js"
 
-export const RESOURCE_SCHEMA_VERSION = 2
+export const RESOURCE_SCHEMA_VERSION = 3
 
 const RESOURCE_SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS spaces (
@@ -108,6 +108,7 @@ CREATE TABLE IF NOT EXISTS index_units (
   section_index INTEGER CHECK (section_index IS NULL OR section_index >= 0),
   unit_index INTEGER NOT NULL CHECK (unit_index >= 0),
   content_hash TEXT NOT NULL,
+  embedding_profile TEXT,
   tokens INTEGER NOT NULL CHECK (tokens >= 0),
   FOREIGN KEY (resource_id, version)
     REFERENCES resource_versions(resource_id, version)
@@ -145,20 +146,26 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_vec USING vec0(
 
 /** Initialize the current schema after sqlite-vec has been loaded. */
 export function initializeResourceSchema(database: Database): void {
-  const row = database.query("PRAGMA user_version").get() as
-    | { readonly user_version?: unknown }
-    | null
-  const currentVersion = Number(row?.user_version ?? 0)
+  database.transaction(() => {
+    const row = database.query("PRAGMA user_version").get() as
+      | { readonly user_version?: unknown }
+      | null
+    const currentVersion = Number(row?.user_version ?? 0)
 
-  if (!Number.isInteger(currentVersion) || currentVersion < 0) {
-    throw new Error(`Invalid Resource schema version: ${String(row?.user_version)}`)
-  }
-  if (currentVersion > RESOURCE_SCHEMA_VERSION) {
-    throw new Error(
-      `Resource database schema ${currentVersion} is newer than supported schema ${RESOURCE_SCHEMA_VERSION}`,
-    )
-  }
+    if (!Number.isInteger(currentVersion) || currentVersion < 0) {
+      throw new Error(`Invalid Resource schema version: ${String(row?.user_version)}`)
+    }
+    if (currentVersion > RESOURCE_SCHEMA_VERSION) {
+      throw new Error(
+        `Resource database schema ${currentVersion} is newer than supported schema ${RESOURCE_SCHEMA_VERSION}`,
+      )
+    }
 
-  database.exec(RESOURCE_SCHEMA_SQL)
-  database.exec(`PRAGMA user_version = ${RESOURCE_SCHEMA_VERSION}`)
+    database.exec(RESOURCE_SCHEMA_SQL)
+    const columns = database.query("PRAGMA table_info(index_units)").all() as readonly { readonly name: string }[]
+    if (!columns.some((column) => column.name === "embedding_profile")) {
+      database.exec("ALTER TABLE index_units ADD COLUMN embedding_profile TEXT")
+    }
+    database.exec(`PRAGMA user_version = ${RESOURCE_SCHEMA_VERSION}`)
+  }).immediate()
 }

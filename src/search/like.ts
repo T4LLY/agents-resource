@@ -11,7 +11,8 @@ import {
   getResourceSectionRecord,
   listPersistedChildSessionIDs,
 } from "../storage/repository.js"
-import { INDEX_UNIT_KIND } from "./fragment.js"
+import { withCurrentSemanticProfile } from "./semantic-profile.js"
+import { INDEX_UNIT_KIND, type MarkdownFragmenter } from "./fragment.js"
 import {
   l2DistanceToUnitCosineSimilarity,
   type SemanticIndexCandidate,
@@ -21,6 +22,7 @@ import { encodeSemanticText, findSemanticCandidates } from "./semantic.js"
 export interface LikeDependencies {
   readonly topology: SessionTopology
   readonly model: Model2VecModel
+  readonly fragmenter?: MarkdownFragmenter
 }
 
 export interface LikeInput {
@@ -135,7 +137,9 @@ export async function findSimilarResources(
     const spaceID = findResourceSpaceID(database, space)
     if (spaceID === undefined) continue
     candidates.push(
-      ...findSemanticCandidates(database, spaceID, embedding, candidateKind),
+      ...withCurrentSemanticProfile(database, spaceID, dependencies.model, dependencies.fragmenter, undefined, () =>
+        findSemanticCandidates(database, spaceID, embedding, candidateKind),
+      ),
     )
   }
   candidates.sort(byDistance)

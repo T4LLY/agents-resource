@@ -17,6 +17,7 @@ function model(onEncode: () => void = () => {}): Model2VecModel {
   const tokens = ["node", "graph", "python", "resource"] as const
   return {
     modelID: "write-cancellation-test-model",
+    embeddingFingerprint: "test-encoder-v1",
     dimensions: 256,
     tokens,
     encode() {
