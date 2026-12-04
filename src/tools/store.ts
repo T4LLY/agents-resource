@@ -15,7 +15,7 @@ import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./databa
 
 import {
   authorizeScope,
-  resolveRootSessionID,
+  resolveResourceSpaceRootSessionID,
   type SessionTopology,
 } from "../auth/authorize.js"
 import { parseResourceScopeSelector } from "../auth/space.js"
@@ -98,12 +98,10 @@ export async function storeResource(
   const selector = parseResourceScopeSelector(input.scope, input.child_id)
   const space = await authorizeScope(callerSessionID, selector, dependencies.topology)
   dependencies.abort?.throwIfAborted()
-  const rootSessionID = await resolveRootSessionID(
-    space.kind === "self" ? space.sessionID : space.parentSessionID,
-    dependencies.topology,
-  )
-  dependencies.abort?.throwIfAborted()
   const body = await resolveStoreBody(input)
+  dependencies.abort?.throwIfAborted()
+  // Revalidate ownership after asynchronous file input, before preparing any writes.
+  const rootSessionID = await resolveResourceSpaceRootSessionID(space, dependencies.topology)
   dependencies.abort?.throwIfAborted()
   const prepared = prepareResourceVersionContent(body, dependencies.countTokens)
   const semanticBase = generateResourceSemanticBase(

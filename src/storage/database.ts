@@ -1,4 +1,4 @@
-import { mkdirSync } from "node:fs"
+import { mkdirSync, realpathSync, statSync } from "node:fs"
 import { dirname, isAbsolute, join, normalize } from "node:path"
 
 import { Database } from "bun:sqlite"
@@ -37,6 +37,31 @@ export function workspaceResourceDatabasePath(worktree: string): string {
   return join(normalize(root), RESOURCE_STATE_DIRECTORY, RESOURCE_DATABASE_FILENAME)
 }
 
+/** Canonicalize the actual database path without folding case-sensitive names. */
+function canonicalDatabasePath(worktree: string): string {
+  const path = workspaceResourceDatabasePath(worktree)
+  mkdirSync(dirname(path), { recursive: true })
+  const canonical = join(realpathSync.native(dirname(path)), RESOURCE_DATABASE_FILENAME)
+  try {
+    return realpathSync.native(canonical)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    // The directory exists, but SQLite has not created the file yet.
+    return canonical
+  }
+}
+
+/** File identity also handles case aliases when realpath preserves input casing. */
+function databaseIdentity(path: string): string | undefined {
+  try {
+    const stat = statSync(path, { bigint: true })
+    return stat.ino === 0n ? `path:${path}` : `file:${stat.dev}:${stat.ino}`
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error
+    return undefined
+  }
+}
+
 /** Lazily keep one Resource database open per canonical OpenCode worktree. */
 export class WorkspaceResourceDatabases {
   readonly #databases = new Map<string, Database>()
@@ -44,14 +69,21 @@ export class WorkspaceResourceDatabases {
 
   get(worktree: string): Database {
     if (this.#closed) throw new Error("Workspace Resource databases are closed")
-    const path = workspaceResourceDatabasePath(worktree)
-    const current = this.#databases.get(path)
+    const path = canonicalDatabasePath(worktree)
+    const identity = databaseIdentity(path)
+    const current = identity === undefined ? undefined : this.#databases.get(identity)
     if (current !== undefined) return current
 
-    mkdirSync(dirname(path), { recursive: true })
     const database = openResourceDatabase(path)
-    this.#databases.set(path, database)
-    return database
+    try {
+      const openedIdentity = databaseIdentity(path)
+      if (openedIdentity === undefined) throw new Error("Opened Resource database path is missing")
+      this.#databases.set(openedIdentity, database)
+      return database
+    } catch (error) {
+      database.close()
+      throw error
+    }
   }
 
   close(): void {

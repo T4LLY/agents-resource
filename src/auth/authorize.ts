@@ -137,3 +137,20 @@ export async function resolveRootSessionID(
     current = session.parentID
   }
 }
+
+/** Resolve ownership of a new Resource without accepting an inconsistent edge. */
+export async function resolveResourceSpaceRootSessionID(
+  space: ResourceSpace,
+  topology: SessionTopology,
+): Promise<string> {
+  if (space.kind === "self") return resolveRootSessionID(space.sessionID, topology)
+
+  const parentRoot = await resolveRootSessionID(space.parentSessionID, topology)
+  const childRoot = await resolveRootSessionID(space.childSessionID, topology)
+  if (parentRoot !== childRoot) {
+    throw new ResourceAuthorizationError("Resource edge participants have different root Sessions")
+  }
+  // Inspect the direct edge again even when a reparented child shares the same root.
+  await assertSpaceAccessible(space.parentSessionID, space, topology)
+  return parentRoot
+}

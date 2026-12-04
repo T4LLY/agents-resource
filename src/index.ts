@@ -1,3 +1,5 @@
+import type { Database } from "bun:sqlite"
+
 import {
   createOpenCodeResourcePlugin,
   type ResourceOpenCodeHost,
@@ -9,7 +11,7 @@ import type { Model2VecModel } from "./resource/semantic-id/model2vec.js"
 import type { PotionSemanticBaseGenerator } from "./resource/semantic-id/tags.js"
 import type { MarkdownFragmenter } from "./search/fragment.js"
 import type { QueryRankingPolicy } from "./search/query.js"
-import { WorkspaceResourceDatabases, workspaceResourceDatabasePath } from "./storage/database.js"
+import { WorkspaceResourceDatabases } from "./storage/database.js"
 import { reclaimMissingRootResources } from "./storage/root-cleanup.js"
 import { createApplyResourceTool } from "./tools/apply.js"
 import { createDiffResourceTool } from "./tools/diff.js"
@@ -108,33 +110,47 @@ export function createResourceOpenCodePlugin(
     v2ToolNamespace: { name: "resource", description: "Session-scoped Resource tools" },
     createTools(host) {
       const databases = new WorkspaceResourceDatabases()
-      const startupByPath = new Map<string, Promise<void>>()
+      const startupByDatabase = new Map<Database, Promise<void>>()
+      const activeTools = new Set<Promise<string>>()
+      const invocationDatabases = new WeakMap<ResourceToolExecutionContext, Database>()
       let disposed = false
+      let disposal: Promise<void> | undefined
 
-      async function beforeTool(context: ResourceToolExecutionContext): Promise<void> {
+      async function beforeTool(context: ResourceToolExecutionContext): Promise<Database> {
         if (disposed) throw new Error("Resource plugin setup is disposed")
-        const worktree = requireWorkspaceRoot(context)
-        const path = workspaceResourceDatabasePath(worktree)
-        let startup = startupByPath.get(path)
+        const database = databases.get(requireWorkspaceRoot(context))
+        let startup = startupByDatabase.get(database)
         if (startup === undefined) {
-          // Cache the in-flight cleanup so concurrent first Tools cannot bypass it.
-          startup = reclaimMissingRootResources(databases.get(worktree), host.topology)
-          startupByPath.set(path, startup)
+          // Share initialization by actual handle, including workspace path aliases.
+          startup = reclaimMissingRootResources(database, host.topology)
+          startupByDatabase.set(database, startup)
         }
-        await startup
+        try {
+          await startup
+        } catch (error) {
+          // A failed initialization must not permanently poison this handle.
+          if (startupByDatabase.get(database) === startup) startupByDatabase.delete(database)
+          throw error
+        }
         if (disposed) throw new Error("Resource plugin setup is disposed")
+        return database
       }
 
-      cleanups.set(host, async () => {
+      cleanups.set(host, () => {
         disposed = true
-        // Do not close a handle while its asynchronous first-use cleanup is active.
-        await Promise.allSettled(startupByPath.values())
-        databases.close()
+        // Reject new work; drain admitted invocations before closing their handles.
+        disposal ??= Promise.allSettled(activeTools).then(() => {
+          databases.close()
+          startupByDatabase.clear()
+        })
+        return disposal
       })
 
       const tools = createResourceToolRegistration(host, {
         database(context) {
-          return databases.get(requireWorkspaceRoot(context))
+          const database = invocationDatabases.get(context)
+          if (database === undefined) throw new Error("Resource Tool database is not initialized")
+          return database
         },
         countTokens: runtime.countTokens,
         semanticIDs: runtime.semanticIDs,
@@ -151,10 +167,25 @@ export function createResourceOpenCodePlugin(
             args: Readonly<Record<string, unknown>>,
             context: ResourceToolExecutionContext,
           ) {
+            if (disposed) throw new Error("Resource plugin setup is disposed")
             context.abort?.throwIfAborted()
-            await beforeTool(context)
-            context.abort?.throwIfAborted()
-            return tool.execute(args, context)
+            const execution = Promise.resolve().then(async () => {
+              const database = await beforeTool(context)
+              if (disposed) throw new Error("Resource plugin setup is disposed")
+              context.abort?.throwIfAborted()
+              invocationDatabases.set(context, database)
+              try {
+                return await tool.execute(args, context)
+              } finally {
+                invocationDatabases.delete(context)
+              }
+            })
+            activeTools.add(execution)
+            try {
+              return await execution
+            } finally {
+              activeTools.delete(execution)
+            }
           },
         })]),
       ))
@@ -162,7 +193,6 @@ export function createResourceOpenCodePlugin(
     async cleanup(host) {
       const cleanup = cleanups.get(host)
       if (cleanup === undefined) return
-      cleanups.delete(host)
       await cleanup()
     },
   })

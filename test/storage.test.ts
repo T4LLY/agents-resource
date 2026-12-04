@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { existsSync, mkdtempSync, rmSync } from "node:fs"
+import { existsSync, mkdtempSync, rmSync, symlinkSync, mkdirSync, statSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -176,6 +176,34 @@ test("cleanup before the first workspace access is terminal", () => {
     databases.close()
     expect(() => databases.get(root)).toThrow("Workspace Resource databases are closed")
     expect(existsSync(workspaceResourceDatabasePath(root))).toBe(false)
+  } finally {
+    databases.close()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+
+test("workspace database manager reuses actual path aliases without merging distinct worktrees", () => {
+  const root = mkdtempSync(join(tmpdir(), "resource-workspace-alias-"))
+  const worktree = join(root, "Project")
+  const alias = join(root, "Alias")
+  const lower = join(root, "project")
+  const databases = new WorkspaceResourceDatabases()
+  try {
+    mkdirSync(worktree)
+    symlinkSync(worktree, alias, process.platform === "win32" ? "junction" : "dir")
+    const first = databases.get(worktree)
+    expect(databases.get(alias)).toBe(first)
+    // On a case-insensitive volume these spellings address the same directory.
+    // On a case-sensitive volume they must remain separate workspaces.
+    const originalStat = statSync(worktree, { bigint: true })
+    const lowerStat = existsSync(lower) ? statSync(lower, { bigint: true }) : undefined
+    if (lowerStat?.dev === originalStat.dev && lowerStat.ino === originalStat.ino) {
+      expect(databases.get(lower)).toBe(first)
+    } else {
+      expect(databases.get(lower)).not.toBe(first)
+    }
+    expect(databases.get(join(root, "other"))).not.toBe(first)
   } finally {
     databases.close()
     rmSync(root, { recursive: true, force: true })

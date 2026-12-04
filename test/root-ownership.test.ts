@@ -127,3 +127,31 @@ test("failed root resolution creates no Resource, Version, or allocation", async
     database.close()
   }
 })
+
+
+test("store rejects a child reparented after initial scope authorization", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    for (const newParent of ["other-root", "P"]) {
+      let childReads = 0
+      const changing: SessionTopology = {
+        async get(id) {
+          if (id === "B") {
+            childReads += 1
+            return { id, parentID: childReads === 1 ? "A" : newParent }
+          }
+          if (id === "other-root") return { id }
+          return topology.get(id)
+        },
+      }
+      await expect(storeResource(database, "A", {
+        scope: "child", child_id: "B", content: "# Must not persist\n",
+      }, deps(changing))).rejects.toThrow()
+      for (const table of ["resources", "resource_versions", "resource_id_allocations", "spaces", "embedding_cache"]) {
+        expect(database.query(`SELECT count(*) AS count FROM ${table}`).get()).toEqual({ count: 0 })
+      }
+    }
+  } finally {
+    database.close()
+  }
+})

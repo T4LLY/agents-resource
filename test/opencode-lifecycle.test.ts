@@ -304,3 +304,50 @@ test("OpenCode v2 pending worktree inspection cannot open a database after clean
     await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   }
 })
+
+
+test("disposal waits for a Tool already inside store before closing its database", async () => {
+  const root = mkdtempSync(join(tmpdir(), "agent-resource-lifecycle-active-"))
+  const worktree = join(root, "worktree")
+  const activeModel = model()
+  let entered!: () => void
+  let release!: () => void
+  const started = new Promise<void>((resolve) => { entered = resolve })
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const plugin = createResourceOpenCodePlugin({
+    id: "resource-lifecycle-active",
+    countTokens,
+    semanticIDs: new PotionSemanticBaseGenerator(activeModel),
+    model: activeModel,
+    ranking: { rrfRankConstant: 60 },
+  })
+  const hooks = await plugin.server({
+    client: { session: { async get() {
+      entered()
+      await gate
+      return { data: { id: "session-A" } }
+    } } },
+  }) as V1Hooks
+  let closing: Promise<void> | undefined
+  const pending = storeInWorktree(hooks, worktree, "# In flight\n")
+  // Attach an outcome handler immediately, including when the old implementation fails.
+  const outcome = pending.then(() => "success", (error: unknown) => error)
+  try {
+    await started
+    let finished = false
+    closing = Promise.resolve(hooks.dispose()).then(() => { finished = true })
+    await Promise.resolve()
+    expect(finished).toBe(false)
+    // Release the already-admitted Tool; it must complete before disposal.
+    release()
+    expect(await outcome).toBe("success")
+    await closing
+    await expect(storeInWorktree(hooks, worktree, "# Too late\n")).rejects.toThrow()
+  } finally {
+    release()
+    await outcome
+    await (closing ?? hooks.dispose())
+    Bun.gc(true)
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  }
+})

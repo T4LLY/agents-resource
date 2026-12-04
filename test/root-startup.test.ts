@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 
@@ -215,6 +215,79 @@ test("v1 opens only accessed worktrees and checks their roots once", async () =>
     await expect(info(worktreeB)).rejects.toThrow()
     expect(resourceIDs(worktreeB)).toEqual([])
     expect(inspected.filter((id) => id === "missing-b")).toHaveLength(1)
+  } finally {
+    await hooks.dispose()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+
+test("failed root cleanup can retry and successful initialization is not repeated", async () => {
+  const root = mkdtempSync(join(tmpdir(), "resource-root-retry-"))
+  const worktree = join(root, "project")
+  seed(worktree, "old", "former-owner", "missing-root")
+  seed(worktree, "live", "caller", "caller")
+  const db = openResourceDatabase(workspaceResourceDatabasePath(worktree))
+  db.exec(`CREATE TRIGGER fail_cleanup BEFORE DELETE ON resources
+    BEGIN SELECT RAISE(ABORT, 'temporary cleanup failure'); END`)
+  db.close()
+  let missingCalls = 0
+  const started = await startV2(plugin(), worktree, async (sessionID) => {
+    if (sessionID === "missing-root") {
+      missingCalls += 1
+      throw { _tag: "Session.NotFoundError", sessionID }
+    }
+    return { id: sessionID }
+  })
+  try {
+    await expect(started.info("live")).rejects.toThrow("temporary cleanup failure")
+    expect(resourceIDs(worktree)).toEqual(["live", "old"])
+    const repair = openResourceDatabase(workspaceResourceDatabasePath(worktree))
+    try {
+      repair.exec("DROP TRIGGER fail_cleanup")
+    } finally {
+      repair.close()
+    }
+    await started.info("live")
+    expect(resourceIDs(worktree)).toEqual(["live"])
+    expect(missingCalls).toBe(2)
+    await started.info("live")
+    expect(missingCalls).toBe(2)
+  } finally {
+    await started.cleanup?.()
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("v1 workspace aliases share the same completed root cleanup", async () => {
+  const root = mkdtempSync(join(tmpdir(), "resource-root-alias-"))
+  const worktree = join(root, "project")
+  const alias = join(root, "alias")
+  seed(worktree, "live", "caller", "caller")
+  symlinkSync(worktree, alias, process.platform === "win32" ? "junction" : "dir")
+  let inspections = 0
+  const hooks = await plugin().server({
+    client: { session: { async get({ path }: { path: { id: string } }) {
+      inspections += 1
+      return { data: { id: path.id } }
+    } } },
+  }) as {
+    tool: Record<string, {
+      execute(args: Record<string, unknown>, context: Record<string, unknown>): Promise<string>
+    }>
+    dispose(): Promise<void>
+  }
+  function info(path: string) {
+    return hooks.tool["info"]!.execute({ id: "live" }, {
+      sessionID: "caller", messageID: "m", agent: "worker",
+      directory: path, worktree: path, abort: new AbortController().signal,
+      metadata() {}, async ask() {},
+    })
+  }
+  try {
+    await info(worktree)
+    await info(alias)
+    expect(inspections).toBe(1)
   } finally {
     await hooks.dispose()
     rmSync(root, { recursive: true, force: true })
