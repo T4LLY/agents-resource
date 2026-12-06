@@ -62,10 +62,14 @@ An omitted action SHALL select general Help only for an empty argument object.
 The direct Tool description SHALL briefly explain the Resource purpose and how
 to discover actions using Help. `resource({})` and `resource({"action":"help"})`
 SHALL return concise plain-text general Help listing every operation and a
-short description. `resource({"action":"help","topic":"get"})`, or another
+short description, plus the common topic names and short summaries. `resource({"action":"help","topic":"get"})`, or another
 valid action topic, SHALL return plain-text detailed Help for that action,
 including required and optional arguments, conditional rules, return format
-and an example. Unknown topics SHALL return an error with the valid topic list.
+and multiple illustrative examples plus references to relevant common topics.
+Direct Mode SHALL provide the common topics `scope`, `coordinates`, `retrieval`,
+`json_path`, `versions`, and `errors` for shared concepts. The `help` topic SHALL
+list all valid action and common topic names. Unknown topics SHALL return an
+error with the valid topic list. Help SHALL be English plain text.
 Only `action` and `topic` are permitted in an explicit Help request. Omission
 of `action` with other fields SHALL be rejected. Help SHALL NOT inspect a
 Session, resolve workspace state, open SQLite, reclaim roots, initialize the
@@ -77,6 +81,11 @@ SHALL include a concise Help reference rather than the full manual.
 - **THEN** it receives the requested documentation as plain text
 - **AND** no Session inspection, database initialization, cleanup or model loading occurs
 
+#### Scenario: Discover a common concept
+- **WHEN** a caller requests `resource({"action":"help","topic":"scope"})` or another listed common topic
+- **THEN** it receives the relevant explanation without Resource I/O
+- **AND** operation Help references applicable common topics without duplicating the full manual
+
 #### Scenario: Invalid Help request
 - **WHEN** the topic is unknown or unrelated fields accompany a Help request
 - **THEN** the caller receives an argument error and guidance without Resource I/O
@@ -87,6 +96,10 @@ Both modes SHALL derive operation argument metadata, descriptions, conditional
 validation and handler delegation from one action registry. Direct Mode Help
 SHALL use the same definitions, including operation return formats and examples;
 its metadata SHALL NOT be an independently maintained copy of the schema.
+Every operation Help example SHALL pass the shared input validator. Detailed
+Help notes, common topics and examples SHALL NOT be included in the Code Mode
+catalog or the initial Direct Mode schema. Code Mode SHALL retain concise
+operation descriptions, validation rules and return formats.
 Existing domain handlers SHALL retain their independent responsibilities.
 Code Mode SHALL preserve the existing operation-specific input contracts and
 use the host's native catalog for discovery. Each mode SHALL preserve the

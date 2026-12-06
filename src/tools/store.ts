@@ -170,7 +170,7 @@ export function createStoreResourceTool(
   dependencies: StoreResourceDependencies,
 ): ResourceToolDefinition {
   return Object.freeze({
-    description: "Store a new private Resource in self, parent, or direct-child scope.",
+    description: "Store a new Resource in a private or direct parent-child shared scope.",
     args: Object.freeze({
       scope: Object.freeze({ type: "string" as const, minLength: 1 }),
       child_id: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),

@@ -9,6 +9,7 @@ import {
   selectResourceExposureMode,
   readResourceExposureMode,
 } from "../src/exposure/direct-tool.js"
+import { COMMON_HELP_TOPICS } from "../src/exposure/help-topics.js"
 import { createResourceToolRegistration } from "../src/index.js"
 
 function fixture() {
@@ -63,9 +64,24 @@ test("help is generated from the registry without invoking any operation", async
     expect(detail).toContain(`ACTION: ${name}`)
     for (const key of Object.keys(registry[name].tool.args)) expect(detail).toContain(`${key}:`)
     expect(detail).toContain("RETURNS")
-    expect(detail).toContain(JSON.stringify({ action: name, ...registry[name].example }))
+    for (const example of registry[name].examples) {
+      expect(detail).toContain(JSON.stringify({ action: name, ...example }))
+    }
+    for (const topic of registry[name].relatedTopics) {
+      expect(detail).toContain(JSON.stringify({ action: "help", topic }))
+    }
   }
   expect(await direct.execute({ action: "help", topic: "help" }, context)).toContain("ACTION: help")
+  for (const topic of COMMON_HELP_TOPICS) {
+    expect(help).toContain(`${topic}:`)
+    const detail = await direct.execute({ action: "help", topic }, context)
+    expect(detail).toContain(`TOPIC: ${topic}`)
+    expect(detail.length).toBeGreaterThan(100)
+    expect(await direct.execute({ action: "help", topic: "help" }, context)).toContain(topic)
+    expect(() => direct.execute({ action: "help", topic, id: "x" }, context)).toThrow("INVALID_ARGUMENT")
+  }
+  expect(() => direct.execute({ action: "help", topic: "unknown" }, context)).toThrow(COMMON_HELP_TOPICS.join(", "))
+  expect(() => direct.execute({ action: "scope" }, context)).toThrow("INVALID_ARGUMENT")
   expect(domainCalls()).toBe(0)
 })
 
@@ -74,13 +90,21 @@ test("all eleven Direct and Code definitions dispatch equivalent arguments and r
   const direct = createDirectResourceTool(registry)
   const code = createCodeResourceTools(registry)
   expect(Object.keys(code)).toEqual([...RESOURCE_ACTIONS])
+  let examples = 0
   for (const action of RESOURCE_ACTIONS) {
-    const { example, tool } = registry[action]
-    expect(code[action]!.args).toBe(tool.args)
-    expect(await direct.execute({ action, ...example }, context)).toBe(await code[action]!.execute(example, context))
-    expect(prepareResourceCall(registry, { action, ...example })).toEqual({ kind: "operation", action, args: example })
+    const entry = registry[action]
+    expect(code[action]!.args).toBe(entry.tool.args)
+    expect(code[action]!.description).toBe([entry.tool.description, ...(entry.rules ?? []).map((rule) => rule.description), ...(entry.catalogNotes ?? []), `Returns: ${entry.returns}`].join("\n"))
+    expect(code[action]!.description).not.toContain("RELATED TOPICS")
+    for (const note of entry.notes) expect(code[action]!.description).not.toContain(note)
+    for (const example of entry.examples) {
+      expect(await direct.execute({ action, ...example }, context)).toBe(await code[action]!.execute(example, context))
+      expect(prepareResourceCall(registry, { action, ...example })).toEqual({ kind: "operation", action, args: example })
+      examples++
+    }
   }
-  expect(domainCalls()).toBe(22)
+  expect(examples).toBeGreaterThan(RESOURCE_ACTIONS.length)
+  expect(domainCalls()).toBe(examples * 2)
 })
 
 test("invalid, extraneous and conditional arguments fail before any operation", () => {
@@ -89,7 +113,7 @@ test("invalid, extraneous and conditional arguments fail before any operation", 
   const code = createCodeResourceTools(registry)
   const invalid = [
     { id: "x" }, { action: undefined }, { action: "nope" }, { action: "constructor" },
-    { action: "help", topic: "nope" }, { action: "help", id: "x" },
+    { action: "help", topic: "nope" }, { action: "help", topic: "constructor" }, { action: "help", topic: "__proto__" }, { action: "help", id: "x" },
     { action: "help", topic: null }, { action: "help", topic: undefined },
     { action: "get" }, { action: "get", id: "x", section: 0, path: "." },
     { action: "get", id: "x", section: -1 }, { action: "get", id: "x", version: "1" },

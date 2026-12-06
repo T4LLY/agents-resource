@@ -27,6 +27,18 @@ integration points, not the Resource persistence or retrieval modules.
   catalog or execute engine inside Resource. The host owns discovery and
   result transport. Preserve the existing Resource result strings.
 
+## Progressive Help detail
+
+Keep action-specific schemas, validation rules and Help metadata in the action
+registry. Separate concise catalog notes from detailed Help notes, examples
+and topic references. A pure Help renderer resolves action and common topics;
+the common topic registry contains only shared concepts and illustrative
+workflows, not a duplicate argument schema. Validate every action example at
+registry construction without calling a handler; exercise examples against
+real handlers with fixture Resource/Session IDs and files in regression tests.
+The initial schema and Code Mode catalog must not contain the expanded manual.
+Code Mode continues to have exactly eleven operations and no Help method.
+
 ## Compatibility evidence and open implementation gates
 
 The OpenCode server plugin documentation describes native namespace registration,

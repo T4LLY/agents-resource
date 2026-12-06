@@ -28,6 +28,10 @@ below replace it. Historical checks do not count as verification of the new mode
 
 ## Phase 3: Integration and measurement
 
+- [x] Specify and implement six common Help topics, a pure renderer, detailed operation notes and multiple examples, separate from concise Code Mode descriptions.
+- [x] Add regression coverage for common topic discovery, validation, no-I/O Help and examples using real handlers and fixture data.
+- [ ] Execute the expanded Help regression tests and verify the documented examples on the supported runtime.
+
 - [ ] Run typecheck, Bun tests, strict OpenSpec validation and package probes.
 - [ ] Verify actual supported V1 and V2 host registration, schema materialization, discovery, execution, invalid input, cancellation and disposal in the applicable modes.
 - [ ] Measure model-facing schema/catalog and total interaction token counts under comparable conditions, including Help and search overhead.

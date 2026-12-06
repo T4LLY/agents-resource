@@ -19,7 +19,7 @@ after upgrading OVA to 0.5.6; subsequent installations may use
 }
 ```
 
-For a published npm package, use `agents-resource@0.1.19` only after that version
+For a published npm package, use `agents-resource@0.1.20` only after that version
 has actually been published. A locally active plugin is not evidence of an
 npm publication. Local source changes can require a host reload; do not restart
 a shared service with active sessions solely for this check.
@@ -27,7 +27,12 @@ a shared service with active sessions solely for this check.
 V1 uses the legacy `plugin` config key; use the installed package target or the
 V1 loader's supported file entrypoint. V1 and V2 default to one flat `resource` Tool. `resource({})` or
 `{"action":"help","topic":"get"}` returns documentation without Session or
-workspace I/O. To request V2 native Code Mode, replace the existing entry
+workspace I/O. General Help lists the eleven operations and common topics
+`scope`, `coordinates`, `retrieval`, `json_path`, `versions`, and `errors`.
+For example, `{"action":"help","topic":"scope"}` explains the private and
+shared spaces. Operation Help contains multiple examples and links (Help calls)
+to relevant topics. The Code Mode catalog retains concise operation descriptions;
+it does not register a separate Help method. To request V2 native Code Mode, replace the existing entry
 (rather than add a second entry):
 
 ```json

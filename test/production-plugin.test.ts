@@ -6,6 +6,7 @@ import { join } from "node:path"
 
 import plugin from "agents-resource"
 import serverPlugin from "agents-resource/server"
+import { COMMON_HELP_TOPICS } from "../src/exposure/help-topics.js"
 import { createResourceOpenCodePlugin } from "../src/index.js"
 import type { LoadedPotionCodeModel } from "../src/resource/semantic-id/model2vec.js"
 import { createProductionRuntime } from "../src/runtime/production.js"
@@ -104,6 +105,10 @@ test("package default registers one V2 Direct Tool and Help needs no Session or 
       const ctx = { sessionID: "A", messageID: "m", agent: "worker" }
       expect((await tool.execute({}, ctx)).content).toContain("RESOURCE ACTIONS")
       expect((await tool.execute({ action: "help", topic: "store" }, ctx)).content).toContain("ACTION: store")
+      for (const topic of COMMON_HELP_TOPICS) {
+        expect((await tool.execute({ action: "help", topic }, ctx)).content).toContain(`TOPIC: ${topic}`)
+      }
+      await expect(tool.execute({ action: "help", topic: "scope", id: "x" }, ctx)).rejects.toThrow("INVALID_ARGUMENT")
       await expect(tool.execute({ action: "store", scope: "self" }, ctx)).rejects.toThrow("INVALID_ARGUMENT")
       await expect(tool.execute({ action: "info", id: "x", extra: true }, ctx)).rejects.toThrow()
       await expect(tool.execute({ action: "info", id: "x", content: "wrong" }, ctx)).rejects.toThrow("INVALID_ARGUMENT")

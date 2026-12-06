@@ -6,6 +6,7 @@ import type {
 import { parseResourceScopeSelector } from "../auth/space.js"
 import { assertUnifiedDiffHunks } from "../document/unified-diff.js"
 import { parseJsonPath } from "../search/json.js"
+import type { CommonHelpTopic } from "./help-topics.js"
 
 export type ResourceArguments = Readonly<Record<string, unknown>>
 
@@ -16,9 +17,11 @@ type Rule = {
 
 type ActionDocumentation = {
   readonly rules?: readonly Rule[]
-  readonly notes?: readonly string[]
+  readonly catalogNotes?: readonly string[]
+  readonly notes: readonly string[]
   readonly returns: string
-  readonly example: ResourceArguments
+  readonly examples: readonly ResourceArguments[]
+  readonly relatedTopics: readonly CommonHelpTopic[]
 }
 
 const present = (args: ResourceArguments, key: string) => args[key] !== undefined
@@ -109,63 +112,85 @@ const contentSyntaxRule: Rule = {
 const DOCUMENTATION = {
   get: {
     rules: [exclusive("section", "path"), jsonPathRule],
-    notes: ["version defaults to current; section is a zero-based Markdown section; path is a JSON search result path."],
+    catalogNotes: ["version defaults to current; section is a zero-based Markdown section; path is a JSON search result path."],
+    notes: ["Omit both section and path to read the full source. Use section only for Markdown and path only for JSON.", "Use info to estimate size, sections to discover section indexes, or lines/slice to read bounded excerpts.", "Copy a path returned by search; use the same version for both calls when consistency matters."],
     returns: "Raw selected content (JSON values serialized as text).",
-    example: { id: "example-000", section: 2 },
+    examples: [{ id: "example-000", section: 2 }, { id: "example-000" }, { id: "example-001", path: '.["items"][0]["name"]', version: 1 }],
+    relatedTopics: ["json_path", "coordinates", "versions", "scope"],
   },
   info: {
-    notes: ["version defaults to current."],
+    catalogNotes: ["version defaults to current."],
+    notes: ["Inspect metadata without reading the Resource body; useful before retrieving large content.", "Select a historical version explicitly if needed."],
     returns: "JSON object: id, version, mime, created_at, version_created_at, tokens, lines.",
-    example: { id: "example-000" },
+    examples: [{ id: "example-000" }, { id: "example-000", version: 1 }],
+    relatedTopics: ["versions", "scope"],
   },
   like: {
     rules: [nonBlankID],
-    notes: ["Current Markdown only. section selects a seed section; offset defaults to 0 and skips ranked Resources. Up to 10 hits."],
+    catalogNotes: ["Current Markdown only. section selects a seed section; offset defaults to 0 and skips ranked Resources. Up to 10 hits."],
+    notes: ["Search the caller's private space and accessible direct parent/child shared spaces.", "The seed Resource is excluded. Results are deduplicated by Resource; a section seed searches candidate sections.", "Results are ranked by semantic similarity, not certainty. For the next page use offset 10, then 20, etc."],
     returns: "JSON array: id, version, optional section, tokens, similarity.",
-    example: { id: "example-000" },
+    examples: [{ id: "example-000" }, { id: "example-000", section: 2, offset: 10 }],
+    relatedTopics: ["retrieval", "scope", "errors"],
   },
   lines: {
-    notes: ["version defaults to current; offset and limit count logical lines, starting at offset 0."],
+    catalogNotes: ["version defaults to current; offset and limit count logical lines, starting at offset 0."],
+    notes: ["Use for complete logical lines; LF, CRLF and CR are preserved. Empty lines count; a trailing line ending does not add a line.", "Use search's one-based line minus 1 as offset. An offset at or past the end returns empty text."],
     returns: "Raw source text without synthetic line numbers.",
-    example: { id: "example-000", offset: 0, limit: 20 },
+    examples: [{ id: "example-000", offset: 0, limit: 20 }, { id: "example-000", version: 1, offset: 20, limit: 20 }],
+    relatedTopics: ["coordinates", "versions", "errors"],
   },
   query: {
     rules: [exactlyOne("id", "scope"), queryScopeRule, nonBlankID],
-    notes: ["An id query searches current Markdown sections; a scope query ranks current Resources using lexical and applicable semantic indexes."],
+    catalogNotes: ["An id query searches current Markdown sections; a scope query ranks current Resources using lexical and applicable semantic indexes."],
+    notes: ["Use scope to discover Resources in one selected space, or id to find sections of a known Markdown Resource.", "Results are ranked by descending Reciprocal Rank Fusion (RRF) score, not a probability or match percentage.", "For scoped hits pass id, version and optional section to get. For id hits pass the queried id and returned section to get; id hits refer to the current version and do not carry a version."],
     returns: "JSON array: id, version, optional section, tokens, score (scope); section, tokens, score (id).",
-    example: { scope: "self", query: "SQLite transaction" },
+    examples: [{ scope: "self", query: "SQLite transaction" }, { scope: "child", child_id: "child-session-id", query: "SQLite" }, { id: "example-000", query: "SQLite" }],
+    relatedTopics: ["scope", "retrieval", "versions", "errors"],
   },
   search: {
-    notes: ["version defaults to current. Literal Markdown or structural JSON search, up to 10 hits."],
+    catalogNotes: ["version defaults to current. Literal Markdown or structural JSON search, up to 10 hits."],
+    notes: ["Markdown uses case-insensitive literal substring matching, including overlapping matches. JSON matches keys and scalar values (strings, numbers, booleans and null) case-insensitively; a matching key can refer to an object or array.", "JSON does not search the serialized text of an entire object or array. Regular expressions and jq expressions are not evaluated.", "Use Markdown offsets with slice, line minus 1 with lines, or a returned JSON path with get. Search returns at most 10 hits, without pagination."],
     returns: "JSON array: offset, line, optional section (Markdown); path, tokens (JSON).",
-    example: { id: "example-000", query: "transaction" },
+    examples: [{ id: "example-000", query: "transaction" }, { id: "example-001", query: "SQLite", version: 1 }],
+    relatedTopics: ["retrieval", "coordinates", "json_path", "errors"],
   },
   sections: {
-    notes: ["version defaults to current; JSON has no Markdown sections."],
+    catalogNotes: ["version defaults to current; JSON has no Markdown sections."],
+    notes: ["List section metadata without reading the body. Pass a returned index as get.section, using the same version if needed.", "JSON returns section_count 0 and an empty sections array."],
     returns: "JSON object: section_count, sections (index, path, tokens, lines).",
-    example: { id: "example-000" },
+    examples: [{ id: "example-000" }, { id: "example-000", version: 1 }],
+    relatedTopics: ["coordinates", "versions"],
   },
   slice: {
-    notes: ["version defaults to current; offset and limit count Unicode characters, starting at offset 0."],
+    catalogNotes: ["version defaults to current; offset and limit count Unicode code points, starting at offset 0."],
+    notes: ["Use when you need a character range, including the offset returned by Markdown search. This is not a byte, UTF-16 code unit or grapheme-cluster count.", "An offset at or past the end returns empty text."],
     returns: "Raw selected source text.",
-    example: { id: "example-000", offset: 0, limit: 100 },
+    examples: [{ id: "example-000", offset: 0, limit: 100 }, { id: "example-000", version: 1, offset: 100, limit: 100 }],
+    relatedTopics: ["coordinates", "versions", "errors"],
   },
   store: {
     rules: [scopeRule, exactlyOne("content", "file"), fileRule, contentSyntaxRule],
-    notes: ["Format is detected automatically; an empty content string is permitted."],
+    catalogNotes: ["Format is detected automatically; an empty content string is permitted."],
+    notes: ["Creates a new Resource, not a new version of an existing ID. Save the returned id for later access.", "Valid JSON objects and arrays are classified as JSON; other text, including JSON scalars, is classified as Markdown. Source text is preserved.", "Choose a private or shared space using scope. Use apply to update an existing Resource."],
     returns: "JSON object: id, version (1).",
-    example: { scope: "self", content: "# Notes" },
+    examples: [{ scope: "self", content: "# Notes" }, { scope: "parent", content: "Shared notes" }, { scope: "child", child_id: "child-session-id", content: '{"items":[{"name":"SQLite"}]}' }, { scope: "self", file: "notes.md" }],
+    relatedTopics: ["scope", "versions", "errors"],
   },
   apply: {
     rules: [exactlyOne("diff", "file"), fileRule, diffSyntaxRule],
-    notes: ["Targets only the current version; the unified diff must apply cleanly and change the source."],
+    catalogNotes: ["Targets only the current version; the unified diff must apply cleanly and change the source."],
+    notes: ["Creates a new immutable version under the same id; previous versions remain readable. Invalid, conflicting or unchanged patches do not create a version.", "The inline example replaces a line 'old' with 'new' in a Resource containing old followed by a newline. A unified diff hunk can be supplied without file headers."],
     returns: "JSON object: id, version (new immutable version).",
-    example: { id: "example-000", diff: "@@ -1 +1 @@\n-old\n+new\n" },
+    examples: [{ id: "example-000", diff: "@@ -1 +1 @@\n-old\n+new\n" }, { id: "example-000", file: "update.diff" }],
+    relatedTopics: ["versions", "errors", "scope"],
   },
   diff: {
-    notes: ["Both versions belong to the same Resource."],
+    catalogNotes: ["Both versions belong to the same Resource."],
+    notes: ["Compare two explicit versions of one id. This is read-only; use apply to create a new version."],
     returns: "Raw unified diff text.",
-    example: { id: "example-000", from_version: 1, to_version: 2 },
+    examples: [{ id: "example-000", from_version: 1, to_version: 2 }, { id: "example-000", from_version: 2, to_version: 1 }],
+    relatedTopics: ["versions", "scope"],
   },
 } satisfies Record<string, ActionDocumentation>
 
@@ -224,7 +249,7 @@ export function createResourceActionRegistry(tools: ResourceToolRegistration): R
   const entries = RESOURCE_ACTIONS.map((name) => {
     const entry: ResourceActionDefinition = Object.freeze({ ...DOCUMENTATION[name], tool: tools[name]! })
     // Catch help-example drift at composition, without invoking a handler.
-    validateResourceAction(entry, entry.example)
+    for (const example of entry.examples) validateResourceAction(entry, example)
     return [name, entry] as const
   })
   return Object.freeze(Object.fromEntries(entries)) as ResourceActionRegistry

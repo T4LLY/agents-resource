@@ -9,10 +9,12 @@ import {
   type ResourceArguments,
 } from "./action-registry.js"
 
+import { isHelpTopic, renderResourceHelp, HELP_TOPIC_NAMES } from "./help-renderer.js"
+
 const ACTION_NAMES = [...RESOURCE_ACTIONS, "help"].join(", ")
 const SELECTORS = Object.freeze({
   action: Object.freeze({ type: "string", optional: true, description: `Operation: ${ACTION_NAMES}. Omit only for general Help.` }),
-  topic: Object.freeze({ type: "string", optional: true, description: "For help only: operation name or help." }),
+  topic: Object.freeze({ type: "string", optional: true, description: "For help only: operation or common topic name." }),
 } satisfies Record<string, ResourceToolArgument>)
 
 /** A deliberately broad flat schema; the selected operation owns actual constraints. */
@@ -29,41 +31,6 @@ export function createFlatResourceArguments(registry: ResourceActionRegistry): R
   return Object.freeze(Object.fromEntries(fields))
 }
 
-function describeField(field: ResourceToolArgument): string {
-  const details: string[] = []
-  if (field.type === "string") {
-    if (field.minLength !== undefined) details.push(`min length ${field.minLength}`)
-    if (field.maxLength !== undefined) details.push(`max length ${field.maxLength}`)
-  } else if (field.type === "number") {
-    if (field.integer === true) details.push("integer")
-    if (field.minimum !== undefined) details.push(`>= ${field.minimum}`)
-    if (field.maximum !== undefined) details.push(`<= ${field.maximum}`)
-  }
-  return `${field.type}, ${field.optional === true ? "optional" : "required"}${details.length === 0 ? "" : `; ${details.join(", ")}`}${field.description === undefined ? "" : ` — ${field.description}`}`
-}
-
-export function renderResourceHelp(registry: ResourceActionRegistry, topic?: ResourceAction | "help"): string {
-  if (topic === undefined) {
-    return [
-      "RESOURCE ACTIONS",
-      ...RESOURCE_ACTIONS.map((name) => `${name.padEnd(9)} ${registry[name].tool.description}`),
-      "help      Show operation documentation.",
-      'Use {"action":"help","topic":"<action>"} for detailed usage.',
-    ].join("\n")
-  }
-  if (topic === "help") {
-    return 'ACTION: help\nShow documentation without Resource I/O.\nARGUMENTS\n  topic: string, optional; one of: ' + ACTION_NAMES + '\nRETURNS\n  Plain text.\nEXAMPLE\n  {"action":"help","topic":"get"}'
-  }
-  const entry = registry[topic]
-  return [
-    `ACTION: ${topic}`, entry.tool.description, "ARGUMENTS",
-    ...Object.entries(entry.tool.args).map(([key, field]) => `  ${key}: ${describeField(field)}`),
-    "RULES", ...[...(entry.rules ?? []).map((rule) => rule.description), ...(entry.notes ?? [])].map((note) => `  ${note}`),
-    "RETURNS", `  ${entry.returns}`,
-    "EXAMPLE", `  ${JSON.stringify({ action: topic, ...entry.example })}`,
-  ].join("\n")
-}
-
 export type PreparedResourceCall =
   | { readonly kind: "help"; readonly text: string }
   | { readonly kind: "operation"; readonly action: ResourceAction; readonly args: ResourceArguments }
@@ -78,7 +45,7 @@ export function prepareResourceCall(registry: ResourceActionRegistry, args: Reso
     if (action === "help") {
       validateScalarArguments(SELECTORS, args)
       const topic = args["topic"]
-      if (topic !== undefined && topic !== "help" && !isResourceAction(topic)) throw new TypeError(`Unknown topic. Valid topics: ${ACTION_NAMES}`)
+      if (topic !== undefined && !isHelpTopic(topic)) throw new TypeError(`Unknown topic. Valid topics: ${HELP_TOPIC_NAMES.join(", ")}`)
       return { kind: "help", text: renderResourceHelp(registry, topic) }
     }
     if (!isResourceAction(action)) throw new TypeError(`Unknown or missing action. Valid actions: ${ACTION_NAMES}`)
@@ -99,7 +66,7 @@ export function createDirectResourceTool(registry: ResourceActionRegistry): Reso
   }
   return Object.freeze({
     strictArguments: true,
-    description: 'Store, retrieve, search and version session-scoped Resources. Use action="help" for operations, or topic for detailed usage.',
+    description: 'Store, retrieve, search, share and version session-scoped Resources. Call without arguments or use action="help" to discover operations and usage.',
     args: createFlatResourceArguments(registry),
     prepare,
     execute(args, context) {
@@ -120,7 +87,7 @@ export function createCodeResourceTools(registry: ResourceActionRegistry): Resou
     return [action, Object.freeze({
       ...entry.tool,
       strictArguments: true,
-      description: [entry.tool.description, ...(entry.rules ?? []).map((rule) => rule.description), ...(entry.notes ?? []), `Returns: ${entry.returns}`].join("\n"),
+      description: [entry.tool.description, ...(entry.rules ?? []).map((rule) => rule.description), ...(entry.catalogNotes ?? []), `Returns: ${entry.returns}`].join("\n"),
       prepare,
       execute(args, context) {
         context.abort?.throwIfAborted()
