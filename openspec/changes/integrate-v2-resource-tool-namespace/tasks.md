@@ -20,7 +20,8 @@ below replace it. Historical checks do not count as verification of the new mode
 ## Phase 2: Implementation
 
 - [ ] Extend OVA if required, verify it independently and pin the compatible release.
-- [ ] Implement shared registry, flat dispatcher and side-effect-free Help with strict argument validation.
+- [x] Implement host-independent registry, flat dispatcher, progressive Help, shared scalar/conditional validation and mode selection.
+- [ ] Complete remaining input-only validation at the host boundary (including input syntax), and prove unknown fields survive or are rejected by the pinned OVA schemas.
 - [ ] Wire exclusive setup-time mode selection into the production entrypoint and preserve existing authorization/lifecycle handling.
 - [ ] Update registration, package and operation regression tests and document the configuration and permission migration.
 

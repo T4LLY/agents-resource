@@ -1,0 +1,137 @@
+import { expect, test } from "bun:test"
+
+import type { ResourceToolExecutionContext, ResourceToolRegistration } from "../src/adapter/opencode.js"
+import { createResourceActionRegistry, RESOURCE_ACTIONS } from "../src/exposure/action-registry.js"
+import {
+  createCodeResourceTools,
+  createDirectResourceTool,
+  prepareResourceCall,
+  selectResourceExposureMode,
+} from "../src/exposure/direct-tool.js"
+import { createResourceToolRegistration } from "../src/index.js"
+
+function fixture() {
+  let domainCalls = 0
+  const tools = createResourceToolRegistration({
+    topology: { async get() { throw new Error("Unexpected Session inspection") } },
+  }, {
+    database() { throw new Error("Unexpected database access") },
+    countTokens() { throw new Error("Unexpected tokenization") },
+    semanticIDs: { generate() { throw new Error("Unexpected semantic ID generation") } },
+    model: {
+      modelID: "unused",
+      embeddingFingerprint: "unused",
+      dimensions: 256,
+      tokens: [],
+      encode() { throw new Error("Unexpected embedding") },
+      effectiveVocabularyVector() { throw new Error("Unexpected vocabulary access") },
+    },
+    ranking: { rrfRankConstant: 60 },
+  })
+  const recorded: ResourceToolRegistration = Object.fromEntries(Object.entries(tools).map(([name, tool]) => [name, {
+    ...tool,
+    execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
+      domainCalls++
+      return JSON.stringify({ name, args, sessionID: context.sessionID })
+    },
+  }]))
+  return { registry: createResourceActionRegistry(recorded), domainCalls: () => domainCalls }
+}
+
+const context = { sessionID: "A" }
+
+test("flat schema derives all scalar fields without requiring unrelated action fields", () => {
+  const { registry } = fixture()
+  const direct = createDirectResourceTool(registry)
+  expect(Object.keys(direct.args).sort()).toEqual([
+    "action", "child_id", "content", "diff", "file", "from_version", "id", "limit", "offset",
+    "path", "query", "scope", "section", "to_version", "topic", "version",
+  ])
+  expect(Object.values(direct.args).every((field) => field.optional === true)).toBe(true)
+  expect(direct.args["content"]).toEqual({ type: "string", optional: true })
+})
+
+test("help is generated from the registry without invoking any operation", async () => {
+  const { registry, domainCalls } = fixture()
+  const direct = createDirectResourceTool(registry)
+  const help = await direct.execute({}, context)
+  expect(help).toBe(await direct.execute({ action: "help" }, context))
+  for (const name of RESOURCE_ACTIONS) {
+    expect(help).toContain(name)
+    const detail = await direct.execute({ action: "help", topic: name }, context)
+    expect(detail).toContain(`ACTION: ${name}`)
+    for (const key of Object.keys(registry[name].tool.args)) expect(detail).toContain(`${key}:`)
+    expect(detail).toContain("RETURNS")
+    expect(detail).toContain(JSON.stringify({ action: name, ...registry[name].example }))
+  }
+  expect(await direct.execute({ action: "help", topic: "help" }, context)).toContain("ACTION: help")
+  expect(domainCalls()).toBe(0)
+})
+
+test("all eleven Direct and Code definitions dispatch equivalent arguments and results", async () => {
+  const { registry, domainCalls } = fixture()
+  const direct = createDirectResourceTool(registry)
+  const code = createCodeResourceTools(registry)
+  expect(Object.keys(code)).toEqual([...RESOURCE_ACTIONS])
+  for (const action of RESOURCE_ACTIONS) {
+    const { example, tool } = registry[action]
+    expect(code[action]!.args).toBe(tool.args)
+    expect(await direct.execute({ action, ...example }, context)).toBe(await code[action]!.execute(example, context))
+    expect(prepareResourceCall(registry, { action, ...example })).toEqual({ kind: "operation", action, args: example })
+  }
+  expect(domainCalls()).toBe(22)
+})
+
+test("invalid, extraneous and conditional arguments fail before any operation", () => {
+  const { registry, domainCalls } = fixture()
+  const direct = createDirectResourceTool(registry)
+  const code = createCodeResourceTools(registry)
+  const invalid = [
+    { id: "x" }, { action: undefined }, { action: "nope" }, { action: "constructor" },
+    { action: "help", topic: "nope" }, { action: "help", id: "x" },
+    { action: "help", topic: null }, { action: "help", topic: undefined },
+    { action: "get" }, { action: "get", id: "x", section: 0, path: "." },
+    { action: "get", id: "x", section: -1 }, { action: "get", id: "x", version: "1" },
+    { action: "info", id: "x", extra: 1 }, { action: "info", id: "x", content: "unrelated" },
+    { action: "info", id: "x", topic: "get" }, { action: "lines", id: "x", offset: 0 },
+    { action: "slice", id: "x", offset: 0, limit: 0 }, { action: "slice", id: "x", offset: Infinity, limit: 1 },
+    { action: "store", scope: "self" }, { action: "store", scope: "self", content: "", file: "x" },
+    { action: "store", scope: "child", content: "x" }, { action: "store", scope: "child", child_id: " ", content: "x" },
+    { action: "store", scope: "self", child_id: "C", content: "x" }, { action: "store", scope: "bad", content: "x" },
+    { action: "store", scope: "self", file: " " }, { action: "apply", id: "x" },
+    { action: "apply", id: "x", diff: "x", file: "x" }, { action: "query", query: "x" },
+    { action: "query", id: "x", scope: "self", query: "x" },
+    { action: "query", id: "x", child_id: "C", query: "x" },
+    { action: "query", scope: "child", query: "x" }, { action: "query", id: " ", query: "x" },
+    { action: "like", id: " ", offset: 0 }, { action: "diff", id: "x", from_version: 0, to_version: 1 },
+    JSON.parse('{"action":"info","id":"x","__proto__":{}}'),
+  ]
+  for (const args of invalid) {
+    expect(() => direct.execute(args, context)).toThrow("INVALID_ARGUMENT:")
+    expect(() => direct.execute(args, context)).toThrow('"action":"help"')
+  }
+  expect(() => code["get"]!.execute({ id: "x", path: ".", section: 0 }, context)).toThrow("mutually exclusive")
+  expect(() => code["info"]!.execute({ id: "x", extra: true }, context)).toThrow("Unknown or unrelated")
+  expect(domainCalls()).toBe(0)
+})
+
+test("empty content and optional like offset stay valid; abort and mode checks are strict", async () => {
+  const { registry, domainCalls } = fixture()
+  const direct = createDirectResourceTool(registry)
+  const code = createCodeResourceTools(registry)
+  expect(await direct.execute({ action: "store", scope: "self", content: "" }, context)).toContain('"content":""')
+  expect(await direct.execute({ action: "like", id: "x" }, context)).toContain('"name":"like"')
+  const controller = new AbortController()
+  controller.abort(new Error("cancelled"))
+  const aborted = { ...context, abort: controller.signal }
+  expect(() => direct.execute({ action: "get", id: "x" }, aborted)).toThrow("cancelled")
+  expect(() => code["get"]!.execute({ id: "x" }, aborted)).toThrow("cancelled")
+  expect(domainCalls()).toBe(2)
+  for (const generation of ["v1", "v2"] as const) {
+    expect(selectResourceExposureMode(generation, undefined)).toBe("direct")
+    expect(selectResourceExposureMode(generation, false)).toBe("direct")
+    for (const value of [null, "true", 0, {}]) expect(() => selectResourceExposureMode(generation, value)).toThrow("boolean")
+  }
+  expect(selectResourceExposureMode("v2", true)).toBe("code")
+  expect(() => selectResourceExposureMode("v1", true)).toThrow("requires OpenCode V2")
+})
