@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite"
 
+import { readRow, readRows } from "./statement.js"
 import { POTION_CODE_EMBEDDING_DIMENSIONS } from "./vector.js"
 
 export const RESOURCE_SCHEMA_VERSION = 3
@@ -147,7 +148,7 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search_vec USING vec0(
 /** Initialize the current schema after sqlite-vec has been loaded. */
 export function initializeResourceSchema(database: Database): void {
   database.transaction(() => {
-    const row = database.query("PRAGMA user_version").get() as
+    const row = readRow(database, "PRAGMA user_version") as
       | { readonly user_version?: unknown }
       | null
     const currentVersion = Number(row?.user_version ?? 0)
@@ -162,7 +163,7 @@ export function initializeResourceSchema(database: Database): void {
     }
 
     database.exec(RESOURCE_SCHEMA_SQL)
-    const columns = database.query("PRAGMA table_info(index_units)").all() as readonly { readonly name: string }[]
+    const columns = readRows(database, "PRAGMA table_info(index_units)") as readonly { readonly name: string }[]
     if (!columns.some((column) => column.name === "embedding_profile")) {
       database.exec("ALTER TABLE index_units ADD COLUMN embedding_profile TEXT")
     }

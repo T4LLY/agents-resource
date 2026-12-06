@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite"
 
+import { readRow, runStatement } from "../../storage/statement.js"
 import { withImmediateTransaction } from "../../storage/database.js"
 import type { SemanticBase } from "./tags.js"
 
@@ -37,9 +38,10 @@ function nextResourceIDAllocation(
   database: Database,
   base: SemanticBase,
 ): ResourceIDAllocation {
-  const row = database
-    .query("SELECT COALESCE(MAX(ordinal), -1) AS ordinal FROM resource_id_allocations WHERE prefix = ?")
-    .get(base.prefix) as { readonly ordinal?: number | bigint } | null
+  const row = readRow(database,
+    "SELECT COALESCE(MAX(ordinal), -1) AS ordinal FROM resource_id_allocations WHERE prefix = ?",
+    base.prefix,
+  ) as { readonly ordinal?: number | bigint } | null
   const previous = Number(row?.ordinal ?? -1)
   if (!Number.isSafeInteger(previous) || previous < -1) {
     throw new Error(`Invalid persisted Resource ordinal: ${String(row?.ordinal)}`)
@@ -82,20 +84,17 @@ export function withAllocatedResourceID<T>(
     if (expectedResourceID !== undefined && allocation.resourceID !== expectedResourceID) {
       throw new ResourceIDAllocationConflict()
     }
-    database
-      .query(
-        `INSERT INTO resource_id_allocations(
-          resource_id, prefix, ordinal, tag_1, tag_2, tag_3
-        ) VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        allocation.resourceID,
-        allocation.prefix,
-        allocation.ordinal,
-        allocation.tags[0] ?? null,
-        allocation.tags[1] ?? null,
-        allocation.tags[2] ?? null,
-      )
+    runStatement(database,
+      `INSERT INTO resource_id_allocations(
+        resource_id, prefix, ordinal, tag_1, tag_2, tag_3
+      ) VALUES (?, ?, ?, ?, ?, ?)`,
+      allocation.resourceID,
+      allocation.prefix,
+      allocation.ordinal,
+      allocation.tags[0] ?? null,
+      allocation.tags[1] ?? null,
+      allocation.tags[2] ?? null,
+    )
     return operation(allocation)
   })
 }

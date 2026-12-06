@@ -7,6 +7,7 @@ import {
 } from "../auth/authorize.js"
 import {
   parseResourceScopeSelector,
+  sameResourceSpace,
   type ResourceScopeSelector,
 } from "../auth/space.js"
 import { RESOURCE_MIME } from "../resource/model.js"
@@ -195,32 +196,30 @@ async function queryOneResource(
   if (resource === undefined) throw new Error("Resource not found")
   await assertSpaceAccessible(callerSessionID, resource.space, dependencies.topology)
 
-  // Apply may commit while authorization is pending. Reselect after that await,
-  // then load and query the matching current index synchronously without another
-  // async boundary so the Version and searchable membership stay coherent.
-  const currentResource = getResourceRecord(database, input.id)
-  if (currentResource === undefined) throw new Error("Resource not found")
-  const currentVersion = getResourceVersionMetadataRecord(
-    database,
-    currentResource.id,
-    currentResource.currentVersion,
-  )
-  if (currentVersion === undefined) throw new Error("Resource version not found")
-  const selected = { resource: currentResource, version: currentVersion }
-  if (selected.version.mime !== RESOURCE_MIME.markdown) {
-    throw new TypeError("single-Resource query is valid only for Markdown Resources")
-  }
-
-  const spaceID = getResourceSpaceID(database, selected.resource.id)
+  const spaceID = getResourceSpaceID(database, resource.id)
   if (spaceID === undefined) throw new Error("Resource storage space not found")
-  const belongsToSection = (candidate: RankedIndexCandidate): boolean =>
-    candidate.resourceID === selected.resource.id &&
-    candidate.version === selected.version.version &&
-    candidate.sectionIndex !== undefined
 
-  return withCurrentSemanticProfile(database, spaceID, dependencies.model, dependencies.fragmenter, selected.resource.id, () => {
+  return withCurrentSemanticProfile(database, spaceID, dependencies.model, dependencies.fragmenter, resource.id, () => {
+    // Select the current version inside the same snapshot as profile validation
+    // and retrieval (including the fallback IMMEDIATE transaction).
+    const currentResource = getResourceRecord(database, input.id)
+    if (currentResource === undefined || !sameResourceSpace(resource.space, currentResource.space)) {
+      throw new Error("Resource no longer exists in the authorized space")
+    }
+    const currentVersion = getResourceVersionMetadataRecord(
+      database, currentResource.id, currentResource.currentVersion,
+    )
+    if (currentVersion === undefined) throw new Error("Resource version not found")
+    if (currentVersion.mime !== RESOURCE_MIME.markdown) {
+      throw new TypeError("single-Resource query is valid only for Markdown Resources")
+    }
+    const belongsToSection = (candidate: RankedIndexCandidate): boolean =>
+      candidate.resourceID === currentResource.id &&
+      candidate.version === currentVersion.version &&
+      candidate.sectionIndex !== undefined
+
     const lexical = collapseRankedUnits(
-      findLexicalCandidates(database, spaceID, input.query, selected.resource.id),
+      findLexicalCandidates(database, spaceID, input.query, currentResource.id),
       belongsToSection,
     )
     const semantic = collapseRankedUnits(
@@ -229,7 +228,7 @@ async function queryOneResource(
         spaceID,
         encodeSemanticText(dependencies.model, input.query),
         undefined,
-        selected.resource.id,
+        currentResource.id,
       ),
       belongsToSection,
     )

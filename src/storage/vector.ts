@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite"
 import { getLoadablePath } from "sqlite-vec"
 
+import { readRow } from "./statement.js"
 export const SQLITE_VEC_VERSION = "0.1.9"
 export const POTION_CODE_EMBEDDING_DIMENSIONS = 256
 
@@ -8,9 +9,9 @@ export const POTION_CODE_EMBEDDING_DIMENSIONS = 256
 export function loadSqliteVec(database: Database): void {
   database.loadExtension(getLoadablePath())
 
-  const row = database
-    .query("SELECT vec_version() AS version")
-    .get() as { readonly version?: unknown } | null
+  const row = readRow(database,
+    "SELECT vec_version() AS version",
+  ) as { readonly version?: unknown } | null
   const version = typeof row?.version === "string" ? row.version.replace(/^v/u, "") : undefined
 
   if (version !== SQLITE_VEC_VERSION) {

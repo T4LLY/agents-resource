@@ -1,10 +1,25 @@
 import { expect, test } from "bun:test"
+import { mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
 
 import type { Model2VecModel } from "../src/resource/semantic-id/model2vec.js"
-import { readAuthorizedResourceVersion } from "../src/resource/version.js"
+import {
+  prepareResourceVersionContent,
+  prepareResourceVersionIndex,
+  readAuthorizedResourceVersion,
+  readAuthorizedResourceVersionMetadata,
+  replaceResourceVersionIndex,
+} from "../src/resource/version.js"
 import { PotionSemanticBaseGenerator } from "../src/resource/semantic-id/tags.js"
-import { getResourceRecord, getResourceVersionRecord } from "../src/storage/repository.js"
-import { openResourceDatabase } from "../src/storage/database.js"
+import {
+  getResourceRecord,
+  getResourceVersionRecord,
+  insertResourceSectionRecords,
+  insertResourceVersionRecord,
+  updateResourceCurrentVersion,
+} from "../src/storage/repository.js"
+import { openResourceDatabase, withImmediateTransaction } from "../src/storage/database.js"
 import { applyResourceDiff } from "../src/tools/apply.js"
 import { storeResource } from "../src/tools/store.js"
 import { queryResources } from "../src/search/query.js"
@@ -127,5 +142,115 @@ test("single-Resource query rejects a child edge that is no longer authorized", 
     )).rejects.toThrow("direct child edge")
   } finally {
     database.close()
+  }
+})
+
+test("current body and metadata are reselected after suspended authorization", async () => {
+  const database = openResourceDatabase(":memory:")
+  const activeModel = model()
+  const deps = dependencies(resourceTopology(), activeModel)
+  let release!: () => void
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  try {
+    const stored = await storeResource(database, "A", {
+      scope: "child", child_id: "C", content: "# Existing\nold marker\n",
+    }, deps)
+    const gated: SessionTopology = {
+      async get(id) {
+        if (id === "C") await gate
+        return resourceTopology().get(id)
+      },
+    }
+    const body = readAuthorizedResourceVersion(database, "A", stored.id, gated)
+    const metadata = readAuthorizedResourceVersionMetadata(database, "A", stored.id, gated)
+    const historical = readAuthorizedResourceVersion(database, "A", stored.id, gated, 1)
+    await applyResourceDiff(database, "A", {
+      id: stored.id,
+      diff: "@@ -1,2 +1,2 @@\n # Existing\n-old marker\n+new marker\n",
+    }, deps)
+    release()
+    expect((await body).version.body).toBe("# Existing\nnew marker\n")
+    expect((await metadata).version.version).toBe(2)
+    expect((await historical).version.version).toBe(1)
+  } finally {
+    release()
+    database.close()
+  }
+})
+
+test("apply rejects an edge revoked after initial authorization", async () => {
+  const database = openResourceDatabase(":memory:")
+  const activeModel = model()
+  try {
+    const stored = await storeResource(database, "A", {
+      scope: "child", child_id: "C", content: "# Existing\nold marker\n",
+    }, dependencies(resourceTopology(), activeModel))
+    let inspections = 0
+    const revoked: SessionTopology = {
+      async get(id) {
+        if (id !== "C") return { id }
+        return { id, parentID: ++inspections === 1 ? "A" : "B" }
+      },
+    }
+    await expect(applyResourceDiff(database, "A", {
+      id: stored.id,
+      diff: "@@ -1,2 +1,2 @@\n # Existing\n-old marker\n+new marker\n",
+    }, dependencies(revoked, activeModel))).rejects.toThrow("direct child edge")
+    expect(getResourceRecord(database, stored.id)?.currentVersion).toBe(1)
+    expect(getResourceVersionRecord(database, stored.id, 2)).toBeUndefined()
+  } finally {
+    database.close()
+  }
+})
+
+
+test("single-Resource query selects the version after a second connection commits before its snapshot", async () => {
+  const root = mkdtempSync(join(tmpdir(), "resource-query-snapshot-"))
+  const path = join(root, "resources.db")
+  const database = openResourceDatabase(path)
+  const writer = openResourceDatabase(path)
+  const activeModel = model()
+  try {
+    const deps = dependencies(resourceTopology(), activeModel)
+    const stored = await storeResource(database, "A", {
+      scope: "self", content: "# Old\nold marker\n",
+    }, deps)
+    const content = prepareResourceVersionContent("# New\nneedle current\n", countTokens)
+    const version = {
+      resourceID: stored.id, version: 2, body: content.body, mime: content.mime,
+      versionCreatedAt: "2026-10-08T00:00:00Z", tokens: content.tokens, lines: content.lines,
+    }
+    const sections = content.sections.map((section) => ({ ...section, resourceID: stored.id, version: 2 }))
+    const prepared = prepareResourceVersionIndex(writer, version, sections, activeModel)
+    let committed = false
+    const interleavedModel: Model2VecModel = {
+      ...activeModel,
+      get embeddingFingerprint() {
+        // Profile construction is before the retrieval transaction. Commit at
+        // that exact boundary through the independent writer connection.
+        if (!committed) {
+          withImmediateTransaction(writer, () => {
+            insertResourceVersionRecord(writer, version)
+            insertResourceSectionRecords(writer, sections)
+            updateResourceCurrentVersion(writer, stored.id, 1, 2)
+            replaceResourceVersionIndex(writer, stored.id, version, prepared)
+          })
+          committed = true
+        }
+        return activeModel.embeddingFingerprint
+      },
+    }
+    const hits = await queryResources(database, "A", { id: stored.id, query: "needle" }, {
+      ...deps, model: interleavedModel,
+    })
+    expect(committed).toBe(true)
+    expect(hits).toMatchObject([{ section: 0 }])
+  } finally {
+    try {
+      writer.close(true)
+    } finally {
+      database.close(true)
+    }
+    rmSync(root, { recursive: true, force: true })
   }
 })

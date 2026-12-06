@@ -34,13 +34,13 @@ function observeQueries(database: Database): {
   const statements: string[] = []
   const observed = new Proxy(database, {
     get(target, property) {
-      if (property === "query") {
-        return (sql: string) => {
+      const member = Reflect.get(target, property, target) as unknown
+      if ((property === "query" || property === "prepare") && typeof member === "function") {
+        return (sql: string, ...args: unknown[]) => {
           statements.push(sql)
-          return target.query(sql)
+          return Reflect.apply(member, target, [sql, ...args])
         }
       }
-      const member = Reflect.get(target, property, target) as unknown
       return typeof member === "function" ? member.bind(target) : member
     },
   })

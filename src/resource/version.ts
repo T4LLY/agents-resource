@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite"
 
 import { assertSpaceAccessible, type SessionTopology } from "../auth/authorize.js"
+import { sameResourceSpace } from "../auth/space.js"
 import { extractMarkdownSections, type ExtractedMarkdownSection } from "../document/markdown.js"
 import {
   deleteIndexUnitRecordsForResource,
@@ -91,11 +92,18 @@ export async function readAuthorizedResourceVersion(
   if (resource === undefined) throw new Error("Resource not found")
 
   await assertSpaceAccessible(callerSessionID, resource.space, topology)
-  const targetVersion = selectedVersion(version, resource.currentVersion)
-  const record = getResourceVersionRecord(database, resourceID, targetVersion)
-  if (record === undefined) throw new Error("Resource version not found")
-
-  return Object.freeze({ resource, version: record })
+  return withTransaction(database, () => {
+    // Authorization may suspend while another connection commits an apply.
+    // Read identity and version from the same post-authorization snapshot.
+    const current = getResourceRecord(database, resourceID)
+    if (current === undefined || !sameResourceSpace(resource.space, current.space)) {
+      throw new Error("Resource no longer exists in the authorized space")
+    }
+    const targetVersion = selectedVersion(version, current.currentVersion)
+    const record = getResourceVersionRecord(database, resourceID, targetVersion)
+    if (record === undefined) throw new Error("Resource version not found")
+    return Object.freeze({ resource: current, version: record })
+  })
 }
 
 /** Resolve authorized Resource/version metadata without loading its body. */
@@ -110,11 +118,18 @@ export async function readAuthorizedResourceVersionMetadata(
   if (resource === undefined) throw new Error("Resource not found")
 
   await assertSpaceAccessible(callerSessionID, resource.space, topology)
-  const targetVersion = selectedVersion(version, resource.currentVersion)
-  const record = getResourceVersionMetadataRecord(database, resourceID, targetVersion)
-  if (record === undefined) throw new Error("Resource version not found")
-
-  return Object.freeze({ resource, version: record })
+  return withTransaction(database, () => {
+    // Authorization may suspend while another connection commits an apply.
+    // Read identity and version from the same post-authorization snapshot.
+    const current = getResourceRecord(database, resourceID)
+    if (current === undefined || !sameResourceSpace(resource.space, current.space)) {
+      throw new Error("Resource no longer exists in the authorized space")
+    }
+    const targetVersion = selectedVersion(version, current.currentVersion)
+    const record = getResourceVersionMetadataRecord(database, resourceID, targetVersion)
+    if (record === undefined) throw new Error("Resource version not found")
+    return Object.freeze({ resource: current, version: record })
+  })
 }
 
 export function sliceUnicodeCharacters(

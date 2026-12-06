@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite"
 
+import { readRows, runStatement } from "../storage/statement.js"
 import type { RankedIndexCandidate } from "./rank.js"
 
 function positiveInteger(value: number, label: string): number {
@@ -59,11 +60,10 @@ export function insertLexicalIndexRow(
 ): void {
   positiveInteger(indexUnitID, "indexUnitID")
   positiveInteger(spaceID, "spaceID")
-  database
-    .query(
-      "INSERT INTO search_fts(rowid, index_unit_id, space_id, text) VALUES (?, ?, ?, ?)",
-    )
-    .run(indexUnitID, indexUnitID, spaceID, text)
+  runStatement(database,
+    "INSERT INTO search_fts(rowid, index_unit_id, space_id, text) VALUES (?, ?, ?, ?)",
+    indexUnitID, indexUnitID, spaceID, text,
+  )
 }
 
 /** Remove searchable FTS membership while the owning index-unit rows still exist. */
@@ -71,7 +71,7 @@ export function deleteLexicalIndexRows(
   database: Database,
   indexUnitIDs: readonly number[],
 ): void {
-  const remove = database.query("DELETE FROM search_fts WHERE rowid = ?")
+  using remove = database.prepare("DELETE FROM search_fts WHERE rowid = ?")
   for (const indexUnitID of indexUnitIDs) {
     remove.run(positiveInteger(indexUnitID, "indexUnitID"))
   }
@@ -88,51 +88,49 @@ export function findLexicalCandidates(
   const search = literalFtsQuery(query)
 
   const rows = (resourceID === undefined
-    ? database
-        .query(
-          `SELECT
-            index_units.id AS index_unit_id,
-            index_units.resource_id,
-            index_units.version,
-            index_units.unit_kind,
-            index_units.section_index,
-            COALESCE(sections.tokens, index_units.tokens) AS tokens
-           FROM search_fts
-           JOIN index_units ON index_units.id = search_fts.index_unit_id
-           JOIN resources ON resources.id = index_units.resource_id
-           LEFT JOIN sections
-             ON sections.resource_id = index_units.resource_id
-            AND sections.version = index_units.version
-            AND sections.section_index = index_units.section_index
-           WHERE search_fts MATCH ?
-             AND search_fts.space_id = ?
-             AND resources.current_version = index_units.version
-           ORDER BY bm25(search_fts), search_fts.rowid`,
-        )
-        .all(search, spaceID)
-    : database
-        .query(
-          `SELECT
-            index_units.id AS index_unit_id,
-            index_units.resource_id,
-            index_units.version,
-            index_units.unit_kind,
-            index_units.section_index,
-            COALESCE(sections.tokens, index_units.tokens) AS tokens
-           FROM search_fts
-           JOIN index_units ON index_units.id = search_fts.index_unit_id
-           JOIN resources ON resources.id = index_units.resource_id
-           LEFT JOIN sections
-             ON sections.resource_id = index_units.resource_id
-            AND sections.version = index_units.version
-            AND sections.section_index = index_units.section_index
-           WHERE search_fts MATCH ?
-             AND search_fts.space_id = ?
-             AND index_units.resource_id = ?
-             AND resources.current_version = index_units.version
-           ORDER BY bm25(search_fts), search_fts.rowid`,
-        )
-        .all(search, spaceID, resourceID)) as readonly CandidateRow[]
+    ? readRows(database,
+      `SELECT
+        index_units.id AS index_unit_id,
+        index_units.resource_id,
+        index_units.version,
+        index_units.unit_kind,
+        index_units.section_index,
+        COALESCE(sections.tokens, index_units.tokens) AS tokens
+       FROM search_fts
+       JOIN index_units ON index_units.id = search_fts.index_unit_id
+       JOIN resources ON resources.id = index_units.resource_id
+       LEFT JOIN sections
+         ON sections.resource_id = index_units.resource_id
+        AND sections.version = index_units.version
+        AND sections.section_index = index_units.section_index
+       WHERE search_fts MATCH ?
+         AND search_fts.space_id = ?
+         AND resources.current_version = index_units.version
+       ORDER BY bm25(search_fts), search_fts.rowid`,
+      search, spaceID,
+    )
+    : readRows(database,
+      `SELECT
+        index_units.id AS index_unit_id,
+        index_units.resource_id,
+        index_units.version,
+        index_units.unit_kind,
+        index_units.section_index,
+        COALESCE(sections.tokens, index_units.tokens) AS tokens
+       FROM search_fts
+       JOIN index_units ON index_units.id = search_fts.index_unit_id
+       JOIN resources ON resources.id = index_units.resource_id
+       LEFT JOIN sections
+         ON sections.resource_id = index_units.resource_id
+        AND sections.version = index_units.version
+        AND sections.section_index = index_units.section_index
+       WHERE search_fts MATCH ?
+         AND search_fts.space_id = ?
+         AND index_units.resource_id = ?
+         AND resources.current_version = index_units.version
+       ORDER BY bm25(search_fts), search_fts.rowid`,
+      search, spaceID, resourceID,
+    )) as readonly CandidateRow[]
 
   return Object.freeze(rows.map(candidate))
 }

@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite"
 
+import { readRows } from "../storage/statement.js"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
 import { getResourceVersionRecord, listResourceSectionRecords } from "../storage/repository.js"
 import { buildVersionIndexUnits, type IndexUnitKind, type MarkdownFragmenter } from "./fragment.js"
@@ -15,14 +16,16 @@ interface StaleUnit {
 }
 
 function staleUnits(database: Database, spaceID: number, profile: string, resourceID?: string): readonly StaleUnit[] {
-  return database.query(`SELECT u.id, u.resource_id, u.version, u.unit_key, u.unit_kind, u.content_hash
-    FROM index_units u JOIN resources r ON r.id = u.resource_id
-    WHERE u.space_id = ? AND r.space_id = u.space_id AND r.current_version = u.version
-      AND u.unit_kind IN ('resource', 'section', 'fragment')
-      AND u.embedding_profile IS NOT ?
-      ${resourceID === undefined ? "" : "AND u.resource_id = ?"}
-    ORDER BY u.resource_id, u.id`)
-    .all(spaceID, profile, ...(resourceID === undefined ? [] : [resourceID])) as readonly StaleUnit[]
+  return readRows(database,
+    `SELECT u.id, u.resource_id, u.version, u.unit_key, u.unit_kind, u.content_hash
+      FROM index_units u JOIN resources r ON r.id = u.resource_id
+      WHERE u.space_id = ? AND r.space_id = u.space_id AND r.current_version = u.version
+        AND u.unit_kind IN ('resource', 'section', 'fragment')
+        AND u.embedding_profile IS NOT ?
+        ${resourceID === undefined ? "" : "AND u.resource_id = ?"}
+      ORDER BY u.resource_id, u.id`,
+    spaceID, profile, ...(resourceID === undefined ? [] : [resourceID]),
+  ) as readonly StaleUnit[]
 }
 
 function refreshUnits(

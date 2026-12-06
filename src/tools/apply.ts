@@ -14,7 +14,7 @@ import {
 } from "./arguments.js"
 import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
-import type { SessionTopology } from "../auth/authorize.js"
+import { assertSpaceAccessible, type SessionTopology } from "../auth/authorize.js"
 import type { TokenCounter } from "../resource/model.js"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
 import {
@@ -90,6 +90,9 @@ export async function applyResourceDiff(
   )
   dependencies.abort?.throwIfAborted()
   const patch = await resolveDiff(input)
+  dependencies.abort?.throwIfAborted()
+  // File I/O can suspend long enough for the direct edge to be revoked.
+  await assertSpaceAccessible(callerSessionID, selected.resource.space, dependencies.topology)
   dependencies.abort?.throwIfAborted()
   const parsed = parsePatch(patch)
   if (!parsed.some(({ hunks }) => hunks.length > 0)) {

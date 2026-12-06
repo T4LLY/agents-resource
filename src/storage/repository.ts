@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite"
 
+import { readRow, readRows, runStatement } from "./statement.js"
 import { edgeSpace, selfSpace, type ResourceSpace } from "../auth/space.js"
 import {
   RESOURCE_MIME,
@@ -141,17 +142,17 @@ export function findResourceSpaceID(
   space: ResourceSpace,
 ): number | undefined {
   if (space.kind === "self") {
-    const row = database
-      .query("SELECT id FROM spaces WHERE kind = 'self' AND self_session_id = ?")
-      .get(space.sessionID) as { readonly id: number } | null
+    const row = readRow(database,
+      "SELECT id FROM spaces WHERE kind = 'self' AND self_session_id = ?",
+      space.sessionID,
+    ) as { readonly id: number } | null
     return row === null ? undefined : validatePositiveInteger(row.id, "space id")
   }
 
-  const row = database
-    .query(
-      "SELECT id FROM spaces WHERE kind = 'edge' AND parent_session_id = ? AND child_session_id = ?",
-    )
-    .get(space.parentSessionID, space.childSessionID) as { readonly id: number } | null
+  const row = readRow(database,
+    "SELECT id FROM spaces WHERE kind = 'edge' AND parent_session_id = ? AND child_session_id = ?",
+    space.parentSessionID, space.childSessionID,
+  ) as { readonly id: number } | null
   return row === null ? undefined : validatePositiveInteger(row.id, "space id")
 }
 
@@ -160,11 +161,10 @@ export function listPersistedChildSessionIDs(
   database: Database,
   parentSessionID: string,
 ): readonly string[] {
-  const rows = database
-    .query(
-      "SELECT child_session_id FROM spaces WHERE kind = 'edge' AND parent_session_id = ? ORDER BY child_session_id",
-    )
-    .all(parentSessionID) as readonly { readonly child_session_id: string | null }[]
+  const rows = readRows(database,
+    "SELECT child_session_id FROM spaces WHERE kind = 'edge' AND parent_session_id = ? ORDER BY child_session_id",
+    parentSessionID,
+  ) as readonly { readonly child_session_id: string | null }[]
 
   return Object.freeze(
     rows.map((row) => {
@@ -179,28 +179,26 @@ export function listPersistedChildSessionIDs(
 
 export function ensureResourceSpace(database: Database, space: ResourceSpace): number {
   if (space.kind === "self") {
-    database
-      .query(
-        "INSERT OR IGNORE INTO spaces(kind, self_session_id) VALUES ('self', ?)",
-      )
-      .run(space.sessionID)
-    const row = database
-      .query("SELECT id FROM spaces WHERE kind = 'self' AND self_session_id = ?")
-      .get(space.sessionID) as { readonly id: number } | null
+    runStatement(database,
+      "INSERT OR IGNORE INTO spaces(kind, self_session_id) VALUES ('self', ?)",
+      space.sessionID,
+    )
+    const row = readRow(database,
+      "SELECT id FROM spaces WHERE kind = 'self' AND self_session_id = ?",
+      space.sessionID,
+    ) as { readonly id: number } | null
     if (row === null) throw new Error("Failed to resolve self Resource space")
     return row.id
   }
 
-  database
-    .query(
-      "INSERT OR IGNORE INTO spaces(kind, parent_session_id, child_session_id) VALUES ('edge', ?, ?)",
-    )
-    .run(space.parentSessionID, space.childSessionID)
-  const row = database
-    .query(
-      "SELECT id FROM spaces WHERE kind = 'edge' AND parent_session_id = ? AND child_session_id = ?",
-    )
-    .get(space.parentSessionID, space.childSessionID) as
+  runStatement(database,
+    "INSERT OR IGNORE INTO spaces(kind, parent_session_id, child_session_id) VALUES ('edge', ?, ?)",
+    space.parentSessionID, space.childSessionID,
+  )
+  const row = readRow(database,
+    "SELECT id FROM spaces WHERE kind = 'edge' AND parent_session_id = ? AND child_session_id = ?",
+    space.parentSessionID, space.childSessionID,
+  ) as
     | { readonly id: number }
     | null
   if (row === null) throw new Error("Failed to resolve edge Resource space")
@@ -216,11 +214,10 @@ export function insertResourceRecord(
     throw new TypeError("rootSessionID must be a non-empty Session id")
   }
   validatePositiveInteger(record.currentVersion, "currentVersion")
-  database
-    .query(
-      "INSERT INTO resources(id, space_id, root_session_id, created_at, current_version) VALUES (?, ?, ?, ?, ?)",
-    )
-    .run(record.id, record.spaceID, record.rootSessionID, record.createdAt, record.currentVersion)
+  runStatement(database,
+    "INSERT INTO resources(id, space_id, root_session_id, created_at, current_version) VALUES (?, ?, ?, ?, ?)",
+    record.id, record.spaceID, record.rootSessionID, record.createdAt, record.currentVersion,
+  )
 }
 
 /** Persist the exact source as UTF-8 bytes; no JSON or Markdown normalization occurs. */
@@ -231,21 +228,18 @@ export function insertResourceVersionRecord(
   validatePositiveInteger(record.version, "version")
   validateNonNegativeInteger(record.tokens, "tokens")
   validateNonNegativeInteger(record.lines, "lines")
-  database
-    .query(
-      `INSERT INTO resource_versions(
-        resource_id, version, raw_body, mime, version_created_at, tokens, lines
-      ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
-      record.resourceID,
-      record.version,
-      exactUtf8Bytes(record.body),
-      record.mime,
-      record.versionCreatedAt,
-      record.tokens,
-      record.lines,
-    )
+  runStatement(database,
+    `INSERT INTO resource_versions(
+      resource_id, version, raw_body, mime, version_created_at, tokens, lines
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    record.resourceID,
+    record.version,
+    exactUtf8Bytes(record.body),
+    record.mime,
+    record.versionCreatedAt,
+    record.tokens,
+    record.lines,
+  )
 }
 
 /** Read Resource identity/scope without touching any version body. */
@@ -253,23 +247,22 @@ export function getResourceRecord(
   database: Database,
   resourceID: string,
 ): ResourceRecord | undefined {
-  const row = database
-    .query(
-      `SELECT
-        r.id AS resource_id,
-        r.root_session_id,
-        r.created_at,
-        r.current_version,
-        s.id,
-        s.kind,
-        s.self_session_id,
-        s.parent_session_id,
-        s.child_session_id
-      FROM resources r
-      JOIN spaces s ON s.id = r.space_id
-      WHERE r.id = ?`,
-    )
-    .get(resourceID) as ResourceRow | null
+  const row = readRow(database,
+    `SELECT
+      r.id AS resource_id,
+      r.root_session_id,
+      r.created_at,
+      r.current_version,
+      s.id,
+      s.kind,
+      s.self_session_id,
+      s.parent_session_id,
+      s.child_session_id
+    FROM resources r
+    JOIN spaces s ON s.id = r.space_id
+    WHERE r.id = ?`,
+    resourceID,
+  ) as ResourceRow | null
 
   if (row === null) return undefined
   return Object.freeze({
@@ -287,13 +280,12 @@ export function getResourceVersionRecord(
   version: number,
 ): ResourceVersionRecord | undefined {
   validatePositiveInteger(version, "version")
-  const row = database
-    .query(
-      `SELECT resource_id, version, raw_body, mime, version_created_at, tokens, lines
-       FROM resource_versions
-       WHERE resource_id = ? AND version = ?`,
-    )
-    .get(resourceID, version) as VersionRow | null
+  const row = readRow(database,
+    `SELECT resource_id, version, raw_body, mime, version_created_at, tokens, lines
+     FROM resource_versions
+     WHERE resource_id = ? AND version = ?`,
+    resourceID, version,
+  ) as VersionRow | null
 
   if (row === null) return undefined
   const metadata = versionMetadataRecord(row)
@@ -314,13 +306,12 @@ export function getResourceVersionMetadataRecord(
   version: number,
 ): ResourceVersionMetadataRecord | undefined {
   validatePositiveInteger(version, "version")
-  const row = database
-    .query(
-      `SELECT resource_id, version, mime, version_created_at, tokens, lines
-       FROM resource_versions
-       WHERE resource_id = ? AND version = ?`,
-    )
-    .get(resourceID, version) as VersionMetadataRow | null
+  const row = readRow(database,
+    `SELECT resource_id, version, mime, version_created_at, tokens, lines
+     FROM resource_versions
+     WHERE resource_id = ? AND version = ?`,
+    resourceID, version,
+  ) as VersionMetadataRow | null
   return row === null ? undefined : versionMetadataRecord(row)
 }
 
@@ -352,7 +343,7 @@ export function insertResourceSectionRecords(
   database: Database,
   records: readonly NewResourceSectionRecord[],
 ): void {
-  const insert = database.query(
+  using insert = database.prepare(
     `INSERT INTO sections(
       resource_id, version, section_index, path_json, start_byte, end_byte, lines, tokens
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -387,14 +378,13 @@ export function listResourceSectionRecords(
   version: number,
 ): readonly ResourceSectionRecord[] {
   validatePositiveInteger(version, "version")
-  const rows = database
-    .query(
-      `SELECT resource_id, version, section_index, path_json, start_byte, end_byte, lines, tokens
-       FROM sections
-       WHERE resource_id = ? AND version = ?
-       ORDER BY section_index`,
-    )
-    .all(resourceID, version) as readonly SectionRow[]
+  const rows = readRows(database,
+    `SELECT resource_id, version, section_index, path_json, start_byte, end_byte, lines, tokens
+     FROM sections
+     WHERE resource_id = ? AND version = ?
+     ORDER BY section_index`,
+    resourceID, version,
+  ) as readonly SectionRow[]
   return Object.freeze(rows.map(sectionRecord))
 }
 
@@ -406,13 +396,12 @@ export function getResourceSectionRecord(
 ): ResourceSectionRecord | undefined {
   validatePositiveInteger(version, "version")
   validateNonNegativeInteger(index, "section index")
-  const row = database
-    .query(
-      `SELECT resource_id, version, section_index, path_json, start_byte, end_byte, lines, tokens
-       FROM sections
-       WHERE resource_id = ? AND version = ? AND section_index = ?`,
-    )
-    .get(resourceID, version, index) as SectionRow | null
+  const row = readRow(database,
+    `SELECT resource_id, version, section_index, path_json, start_byte, end_byte, lines, tokens
+     FROM sections
+     WHERE resource_id = ? AND version = ? AND section_index = ?`,
+    resourceID, version, index,
+  ) as SectionRow | null
   return row === null ? undefined : sectionRecord(row)
 }
 
@@ -466,9 +455,10 @@ export function getResourceSpaceID(
   database: Database,
   resourceID: string,
 ): number | undefined {
-  const row = database
-    .query("SELECT space_id FROM resources WHERE id = ?")
-    .get(resourceID) as { readonly space_id: number } | null
+  const row = readRow(database,
+    "SELECT space_id FROM resources WHERE id = ?",
+    resourceID,
+  ) as { readonly space_id: number } | null
   return row === null ? undefined : validatePositiveInteger(row.space_id, "space_id")
 }
 
@@ -486,25 +476,22 @@ export function insertIndexUnitRecord(
   if (record.unitKey.length === 0) throw new TypeError("unitKey must not be empty")
   if (record.contentHash.length === 0) throw new TypeError("contentHash must not be empty")
 
-  const row = database
-    .query(
-      `INSERT INTO index_units(
-        unit_key, space_id, resource_id, version, unit_kind,
-        section_index, unit_index, content_hash, tokens
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-      RETURNING id`,
-    )
-    .get(
-      record.unitKey,
-      record.spaceID,
-      record.resourceID,
-      record.version,
-      record.unitKind,
-      record.sectionIndex ?? null,
-      record.unitIndex,
-      record.contentHash,
-      record.tokens,
-    ) as { readonly id: number } | null
+  const row = readRow(database,
+    `INSERT INTO index_units(
+      unit_key, space_id, resource_id, version, unit_kind,
+      section_index, unit_index, content_hash, tokens
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    RETURNING id`,
+    record.unitKey,
+    record.spaceID,
+    record.resourceID,
+    record.version,
+    record.unitKind,
+    record.sectionIndex ?? null,
+    record.unitIndex,
+    record.contentHash,
+    record.tokens,
+  ) as { readonly id: number } | null
   if (row === null) throw new Error("Failed to insert Resource index unit")
   return validatePositiveInteger(row.id, "index unit id")
 }
@@ -513,16 +500,15 @@ export function listIndexUnitRecords(
   database: Database,
   resourceID: string,
 ): readonly IndexUnitRecord[] {
-  const rows = database
-    .query(
-      `SELECT
-        id, unit_key, space_id, resource_id, version, unit_kind,
-        section_index, unit_index, content_hash, tokens
-       FROM index_units
-       WHERE resource_id = ?
-       ORDER BY id`,
-    )
-    .all(resourceID) as readonly IndexUnitRow[]
+  const rows = readRows(database,
+    `SELECT
+      id, unit_key, space_id, resource_id, version, unit_kind,
+      section_index, unit_index, content_hash, tokens
+     FROM index_units
+     WHERE resource_id = ?
+     ORDER BY id`,
+    resourceID,
+  ) as readonly IndexUnitRow[]
   return Object.freeze(rows.map(indexUnitRecord))
 }
 
@@ -531,7 +517,7 @@ export function deleteIndexUnitRecordsForResource(
   database: Database,
   resourceID: string,
 ): void {
-  database.query("DELETE FROM index_units WHERE resource_id = ?").run(resourceID)
+  runStatement(database, "DELETE FROM index_units WHERE resource_id = ?", resourceID)
 }
 
 /** Compare-and-set the current immutable Version inside the caller's write transaction. */
@@ -546,13 +532,12 @@ export function updateResourceCurrentVersion(
   if (nextVersion !== expectedVersion + 1) {
     throw new RangeError("nextVersion must be exactly expectedVersion + 1")
   }
-  const result = database
-    .query(
-      `UPDATE resources
-       SET current_version = ?
-       WHERE id = ? AND current_version = ?`,
-    )
-    .run(nextVersion, resourceID, expectedVersion)
+  const result = runStatement(database,
+    `UPDATE resources
+     SET current_version = ?
+     WHERE id = ? AND current_version = ?`,
+    nextVersion, resourceID, expectedVersion,
+  )
   if (result.changes !== 1) {
     throw new Error("Resource current version changed before apply committed")
   }

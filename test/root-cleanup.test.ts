@@ -167,3 +167,26 @@ test("empty database requires no Session inspection", async () => {
     database.close()
   }
 })
+
+test("cleanup does not reclaim a newly allocated Resource after a root id is reused", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    insertResource(database, "old", "A", 1)
+    insertResource(database, "other", "B", 2)
+    await reclaimMissingRootResources(database, {
+      async get(id) {
+        if (id === "A") throw new ResourceSessionNotFoundError(id)
+        // A separate live setup can store under a reused Session id while
+        // cleanup awaits inspection of another root.
+        insertResource(database, "new", "A", 3)
+        return { id }
+      },
+    })
+    expect(ids(database, "resources")).toEqual(["new", "other"])
+    expect(ids(database, "resource_id_allocations")).toEqual(["new", "old", "other"])
+    expect(count(database, "search_fts")).toBe(2)
+    expect(count(database, "search_vec")).toBe(2)
+  } finally {
+    database.close()
+  }
+})

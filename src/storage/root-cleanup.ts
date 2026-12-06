@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite"
 
+import { readRows } from "./statement.js"
 import {
   ResourceSessionNotFoundError,
   type SessionTopology,
@@ -23,39 +24,48 @@ export async function reclaimMissingRootResources(
   database: Database,
   topology: SessionTopology,
 ): Promise<void> {
-  const roots = database
-    .query("SELECT DISTINCT root_session_id FROM resources ORDER BY root_session_id")
-    .all() as readonly { readonly root_session_id: string }[]
+  // Snapshot the Resource identities before asynchronous inspection. Allocation
+  // IDs are never reused, so a later store cannot be mistaken for an old row.
+  const rows = readRows(database,
+    "SELECT root_session_id, id FROM resources ORDER BY root_session_id, id",
+  ) as readonly { readonly root_session_id: string; readonly id: string }[]
+  const roots = new Map<string, string[]>()
+  for (const { root_session_id: rootID, id } of rows) {
+    const ids = roots.get(rootID)
+    if (ids === undefined) roots.set(rootID, [id])
+    else ids.push(id)
+  }
   const missingRoots: string[] = []
 
-  for (const { root_session_id: rootID } of roots) {
+  for (const rootID of roots.keys()) {
     try {
       const session = await topology.get(rootID)
-      // An unexpected identity is not proof that the requested root is absent.
       if (session.id !== rootID) continue
     } catch (error) {
       if (error instanceof ResourceSessionNotFoundError && error.sessionID === rootID) {
         missingRoots.push(rootID)
       }
-      // All other failures, including transport errors, preserve this root.
+      // Unknown inspection outcomes preserve this root.
     }
   }
 
   if (missingRoots.length === 0) return
 
   withImmediateTransaction(database, () => {
-    const resourceIDs = database.query(
-      "SELECT id FROM resources WHERE root_session_id = ? ORDER BY id",
+    using resourceExists = database.prepare(
+      "SELECT 1 FROM resources WHERE id = ? AND root_session_id = ?",
     )
-    const deleteSections = database.query("DELETE FROM sections WHERE resource_id = ?")
-    const deleteVersions = database.query("DELETE FROM resource_versions WHERE resource_id = ?")
-    const deleteResource = database.query(
+    using deleteSections = database.prepare("DELETE FROM sections WHERE resource_id = ?")
+    using deleteVersions = database.prepare("DELETE FROM resource_versions WHERE resource_id = ?")
+    using deleteResource = database.prepare(
       "DELETE FROM resources WHERE id = ? AND root_session_id = ?",
     )
 
     for (const rootID of missingRoots) {
-      const rows = resourceIDs.all(rootID) as readonly { readonly id: string }[]
-      for (const { id } of rows) {
+      for (const id of roots.get(rootID)!) {
+        // Another setup may already have reclaimed this row. Never delete a
+        // newly stored Resource merely because its root id matches an old one.
+        if (resourceExists.get(id, rootID) === null) continue
         const indexIDs = listIndexUnitRecords(database, id).map((unit) => unit.id)
         deleteLexicalIndexRows(database, indexIDs)
         deleteSemanticIndexRows(database, indexIDs)

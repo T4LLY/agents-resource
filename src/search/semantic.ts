@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite"
 
+import { readRow, readRows, runStatement } from "../storage/statement.js"
 import type { Model2VecModel } from "../resource/semantic-id/model2vec.js"
 import { POTION_CODE_EMBEDDING_DIMENSIONS } from "../storage/vector.js"
 import type { IndexUnitKind } from "./fragment.js"
@@ -88,13 +89,12 @@ export function getOrCreateCachedEmbedding(
 ): Float32Array {
   if (identity.trim().length === 0) throw new TypeError("Embedding identity must not be empty")
   const profile = embeddingProfile(model)
-  const row = database
-    .query(
-      `SELECT dimensions, embedding
-       FROM embedding_cache
-       WHERE identity = ? AND profile = ?`,
-    )
-    .get(identity, profile) as
+  const row = readRow(database,
+    `SELECT dimensions, embedding
+     FROM embedding_cache
+     WHERE identity = ? AND profile = ?`,
+    identity, profile,
+  ) as
     | { readonly dimensions: number; readonly embedding: Uint8Array }
     | null
 
@@ -106,27 +106,19 @@ export function getOrCreateCachedEmbedding(
   }
 
   const generated = normalizedEmbedding(model, text)
-  database
-    .query(
-      `INSERT OR IGNORE INTO embedding_cache(
-        identity, profile, dimensions, embedding, created_at
-      ) VALUES (?, ?, ?, ?, ?)`,
-    )
-    .run(
-      identity,
-      profile,
-      model.dimensions,
-      serializeFloat32(generated),
-      new Date().toISOString(),
-    )
+  runStatement(database,
+    `INSERT OR IGNORE INTO embedding_cache(
+      identity, profile, dimensions, embedding, created_at
+    ) VALUES (?, ?, ?, ?, ?)`,
+    identity, profile, model.dimensions, serializeFloat32(generated), new Date().toISOString(),
+  )
 
-  const persisted = database
-    .query(
-      `SELECT dimensions, embedding
-       FROM embedding_cache
-       WHERE identity = ? AND profile = ?`,
-    )
-    .get(identity, profile) as
+  const persisted = readRow(database,
+    `SELECT dimensions, embedding
+     FROM embedding_cache
+     WHERE identity = ? AND profile = ?`,
+    identity, profile,
+  ) as
     | { readonly dimensions: number; readonly embedding: Uint8Array }
     | null
   if (persisted === null) throw new Error("Failed to persist embedding cache row")
@@ -146,14 +138,15 @@ export function insertSemanticIndexRow(
 ): void {
   positiveInteger(indexUnitID, "indexUnitID")
   positiveInteger(spaceID, "spaceID")
-  database
-    .query(
-      `INSERT INTO search_vec(index_unit_id, space_id, unit_kind, embedding)
-       VALUES (?, ?, ?, vec_f32(?))`,
-    )
-    .run(indexUnitID, spaceID, kind, embedding)
-  database.query("UPDATE index_units SET embedding_profile = ? WHERE id = ?")
-    .run(profile, indexUnitID)
+  runStatement(database,
+    `INSERT INTO search_vec(index_unit_id, space_id, unit_kind, embedding)
+     VALUES (?, ?, ?, vec_f32(?))`,
+    indexUnitID, spaceID, kind, embedding,
+  )
+  runStatement(database,
+    "UPDATE index_units SET embedding_profile = ? WHERE id = ?",
+    profile, indexUnitID,
+  )
 }
 
 /** Remove searchable vector membership while the owning index-unit rows still exist. */
@@ -161,7 +154,7 @@ export function deleteSemanticIndexRows(
   database: Database,
   indexUnitIDs: readonly number[],
 ): void {
-  const remove = database.query("DELETE FROM search_vec WHERE index_unit_id = ?")
+  using remove = database.prepare("DELETE FROM search_vec WHERE index_unit_id = ?")
   for (const indexUnitID of indexUnitIDs) {
     remove.run(positiveInteger(indexUnitID, "indexUnitID"))
   }
@@ -225,15 +218,14 @@ function eligibleSemanticIndexUnitIDs(
     conditions.push("index_units.resource_id = ?")
     parameters.push(resourceID)
   }
-  const rows = database
-    .query(
-      `SELECT index_units.id
-       FROM index_units
-       JOIN resources ON resources.id = index_units.resource_id
-       WHERE ${conditions.join(" AND ")}
-       ORDER BY index_units.id`,
-    )
-    .all(...parameters) as readonly { readonly id: number | bigint }[]
+  const rows = readRows(database,
+    `SELECT index_units.id
+     FROM index_units
+     JOIN resources ON resources.id = index_units.resource_id
+     WHERE ${conditions.join(" AND ")}
+     ORDER BY index_units.id`,
+    ...parameters,
+  ) as readonly { readonly id: number | bigint }[]
   return rows.map(({ id }) => {
     const indexUnitID = Number(id)
     positiveInteger(indexUnitID, "index unit id")
@@ -267,41 +259,34 @@ export function findSemanticCandidates(
   for (let offset = 0; offset < eligibleIDs.length; offset += 4096) {
     const batch = eligibleIDs.slice(offset, offset + 4096)
     const kindCondition = kind === undefined ? "" : "AND search_vec.unit_kind = ?"
-    const rows = database
-      .query(
-        `SELECT
-          search_vec.index_unit_id,
-          index_units.resource_id,
-          index_units.version,
-          index_units.unit_kind,
-          index_units.section_index,
-          COALESCE(sections.tokens, index_units.tokens) AS tokens,
-          search_vec.distance,
-          vec_distance_L2(search_vec.embedding, vec_f32(zeroblob(${POTION_CODE_EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT}))) AS embedding_norm
-         FROM search_vec
-         JOIN index_units ON index_units.id = search_vec.index_unit_id
-         JOIN resources ON resources.id = index_units.resource_id
-         LEFT JOIN sections
-           ON sections.resource_id = index_units.resource_id
-          AND sections.version = index_units.version
-          AND sections.section_index = index_units.section_index
-         WHERE search_vec.index_unit_id IN (
-           SELECT value FROM json_each(?)
-         )
-           AND search_vec.embedding MATCH ?
-           AND search_vec.space_id = ?
-           ${kindCondition}
-           AND k = ?
-           AND resources.current_version = index_units.version
-         ORDER BY search_vec.distance`,
-      )
-      .all(
-        JSON.stringify(batch),
-        embedding,
-        spaceID,
-        ...(kind === undefined ? [] : [kind]),
-        batch.length,
-      ) as
+    const rows = readRows(database,
+      `SELECT
+        search_vec.index_unit_id,
+        index_units.resource_id,
+        index_units.version,
+        index_units.unit_kind,
+        index_units.section_index,
+        COALESCE(sections.tokens, index_units.tokens) AS tokens,
+        search_vec.distance,
+        vec_distance_L2(search_vec.embedding, vec_f32(zeroblob(${POTION_CODE_EMBEDDING_DIMENSIONS * Float32Array.BYTES_PER_ELEMENT}))) AS embedding_norm
+       FROM search_vec
+       JOIN index_units ON index_units.id = search_vec.index_unit_id
+       JOIN resources ON resources.id = index_units.resource_id
+       LEFT JOIN sections
+         ON sections.resource_id = index_units.resource_id
+        AND sections.version = index_units.version
+        AND sections.section_index = index_units.section_index
+       WHERE search_vec.index_unit_id IN (
+         SELECT value FROM json_each(?)
+       )
+         AND search_vec.embedding MATCH ?
+         AND search_vec.space_id = ?
+         ${kindCondition}
+         AND k = ?
+         AND resources.current_version = index_units.version
+       ORDER BY search_vec.distance`,
+      JSON.stringify(batch), embedding, spaceID, ...(kind === undefined ? [] : [kind]), batch.length,
+    ) as
       readonly SemanticCandidateRow[]
     // Filter after KNN because every eligible ID in the batch has a slot.
     // This also excludes zero vectors persisted by older versions without
