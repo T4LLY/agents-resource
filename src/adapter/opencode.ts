@@ -2,6 +2,7 @@ import {
   CAPABILITIES,
   createOpenCodeServerPlugin,
   SessionNotFoundError as OpenCodeSessionNotFoundError,
+  type CustomToolExposure,
   type CustomToolArgument as OpenCodeToolArgument,
   type CustomToolExecutionContext as OpenCodeToolExecutionContext,
   type CustomToolRegistration as OpenCodeToolRegistration,
@@ -51,7 +52,14 @@ export interface ResourceToolExecutionContext {
   readonly abort?: AbortSignal
 }
 
+export type PreparedToolExecution =
+  | { readonly kind: "result"; readonly text: string }
+  | { readonly kind: "execute"; execute(context: ResourceToolExecutionContext): string | Promise<string> }
+
 export interface ResourceToolDefinition {
+  readonly strictArguments?: boolean
+  /** Pure argument validation and routing before workspace inspection. */
+  prepare?(args: Readonly<Record<string, unknown>>): PreparedToolExecution
   readonly description: string
   readonly args: Readonly<Record<string, ResourceToolArgument>>
   execute(
@@ -71,7 +79,8 @@ export interface ResourceOpenCodeHost {
 export interface OpenCodeResourcePluginOptions {
   readonly id: string
   readonly v2ToolNamespace?: { readonly name: string; readonly description: string }
-  createTools(host: ResourceOpenCodeHost): ResourceToolRegistration
+  selectExposure?(generation: "v1" | "v2", hostOptions: unknown): CustomToolExposure
+  createTools(host: ResourceOpenCodeHost, exposure?: CustomToolExposure): ResourceToolRegistration
   cleanup?(host: ResourceOpenCodeHost): void | Promise<void>
 }
 
@@ -82,7 +91,10 @@ export interface OpenCodeResourcePluginOptions {
 export function createOpenCodeResourcePlugin(
   options: OpenCodeResourcePluginOptions,
 ): OpenCodeServerPluginModule {
-  return createOpenCodeServerPlugin({
+  if (options.selectExposure !== undefined && options.v2ToolNamespace !== undefined) {
+    throw new Error("Cannot combine legacy namespace and explicit Resource exposure")
+  }
+  const create = (generation: "v1" | "v2") => createOpenCodeServerPlugin({
     id: options.id,
     ...(options.v2ToolNamespace === undefined ? {} : { v2ToolNamespace: options.v2ToolNamespace }),
     requiredCapabilities: [
@@ -90,16 +102,18 @@ export function createOpenCodeResourcePlugin(
       CAPABILITIES.sessionInspection,
       CAPABILITIES.customToolRegistration,
     ],
-    createBindings({ sessionInspection }) {
+    createBindings({ sessionInspection, options: hostOptions }) {
       if (sessionInspection === undefined) {
         throw new Error("OpenCode Session inspection capability is unavailable")
       }
 
+      const exposure = options.selectExposure?.(generation, hostOptions)
       const host = Object.freeze({ topology: createResourceSessionTopology(sessionInspection) })
       const cleanup = options.cleanup
       const bindings = {
+        ...(exposure === undefined ? {} : { customToolExposure: exposure }),
         customToolRegistration: createOpenCodeToolRegistration(
-          options.createTools(host),
+          options.createTools(host, exposure),
           sessionInspection,
         ),
       }
@@ -112,6 +126,9 @@ export function createOpenCodeResourcePlugin(
       return bindings
     },
   })
+  const v1 = create("v1")
+  const v2 = create("v2")
+  return { id: options.id, server: v1.server, setup: v2.setup }
 }
 
 function createResourceSessionTopology(
@@ -147,6 +164,7 @@ function createOpenCodeToolRegistration(
       Object.entries(tools).map(([name, definition]) => [
         name,
         {
+          ...(definition.strictArguments === undefined ? {} : { strictArguments: definition.strictArguments }),
           description: definition.description,
           args: Object.freeze(
             Object.fromEntries(
@@ -160,10 +178,14 @@ function createOpenCodeToolRegistration(
             args: Readonly<Record<string, unknown>>,
             context: OpenCodeToolExecutionContext,
           ) {
-            return definition.execute(
-              args,
-              await normalizeToolContext(context, inspection),
-            )
+            context.abort?.throwIfAborted()
+            const prepared = definition.prepare?.(args)
+            if (prepared?.kind === "result") return prepared.text
+            const normalized = await normalizeToolContext(context, inspection)
+            context.abort?.throwIfAborted()
+            return prepared === undefined
+              ? definition.execute(args, normalized)
+              : prepared.execute(normalized)
           },
         },
       ]),

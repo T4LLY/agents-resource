@@ -14,16 +14,17 @@ below replace it. Historical checks do not count as verification of the new mode
 - [x] Replace the former direct-only namespace contract with exclusive Direct/Code Mode requirements.
 - [x] Specify shared operation definitions, flat validation, progressive Help and unchanged domain semantics.
 - [x] Align the active production entrypoint specification with the selected surface.
-- [ ] Confirm configuration transport/location and verify the pinned OVA capability contract before runtime implementation.
-- [ ] Run strict OpenSpec validation.
+- [x] Confirm configuration transport/location and verify the OVA 0.5.6 registration/options API. Host-only visibility limitations remain open.
+- [x] Run strict OpenSpec validation (Phase 1 user report: 11/11).
 
 ## Phase 2: Implementation
 
-- [ ] Extend OVA if required, verify it independently and pin the compatible release.
+- [x] Extend OVA, verify it independently and pin release 0.5.6 in the manifest (refresh registry lock on installation).
 - [x] Implement host-independent registry, flat dispatcher, progressive Help, shared scalar/conditional validation and mode selection.
 - [ ] Complete remaining input-only validation at the host boundary (including input syntax), and prove unknown fields survive or are rejected by the pinned OVA schemas.
-- [ ] Wire exclusive setup-time mode selection into the production entrypoint and preserve existing authorization/lifecycle handling.
-- [ ] Update registration, package and operation regression tests and document the configuration and permission migration.
+- [x] Wire one selected registration surface per setup into the production entrypoint and preserve existing authorization/lifecycle handling.
+- [ ] Resolve host-side fail-closed visibility when Code Mode is disabled; the OVA registration flag alone cannot enforce this.
+- [x] Update registration, package and operation regression tests and document the configuration and permission migration.
 
 ## Phase 3: Integration and measurement
 

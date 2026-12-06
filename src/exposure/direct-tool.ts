@@ -1,4 +1,4 @@
-import type { ResourceToolArgument, ResourceToolDefinition, ResourceToolRegistration } from "../adapter/opencode.js"
+import type { PreparedToolExecution, ResourceToolArgument, ResourceToolDefinition, ResourceToolRegistration } from "../adapter/opencode.js"
 import {
   isResourceAction,
   RESOURCE_ACTIONS,
@@ -90,29 +90,41 @@ export function prepareResourceCall(registry: ResourceActionRegistry, args: Reso
   }
 }
 
-/** Standalone Direct definition. Host integration must call prepareResourceCall before context normalization. */
+/** Direct and Code definitions share pure routing before host context resolution. */
 export function createDirectResourceTool(registry: ResourceActionRegistry): ResourceToolDefinition {
+  function prepare(args: ResourceArguments): PreparedToolExecution {
+    const call = prepareResourceCall(registry, args)
+    if (call.kind === "help") return { kind: "result", text: call.text }
+    return { kind: "execute", execute: (context) => registry[call.action].tool.execute(call.args, context) }
+  }
   return Object.freeze({
+    strictArguments: true,
     description: 'Store, retrieve, search and version session-scoped Resources. Use action="help" for operations, or topic for detailed usage.',
     args: createFlatResourceArguments(registry),
+    prepare,
     execute(args, context) {
       context.abort?.throwIfAborted()
-      const call = prepareResourceCall(registry, args)
-      return call.kind === "help" ? call.text : registry[call.action].tool.execute(call.args, context)
+      const call = prepare(args)
+      return call.kind === "result" ? call.text : call.execute(context)
     },
   } satisfies ResourceToolDefinition)
 }
 
-/** Domain definitions for the future native Code Mode registration; no host API assumption. */
 export function createCodeResourceTools(registry: ResourceActionRegistry): ResourceToolRegistration {
   return Object.freeze(Object.fromEntries(RESOURCE_ACTIONS.map((action) => {
     const entry = registry[action]
+    function prepare(args: ResourceArguments): PreparedToolExecution & { kind: "execute" } {
+      validateResourceAction(entry, args)
+      return { kind: "execute", execute: (context) => entry.tool.execute(args, context) }
+    }
     return [action, Object.freeze({
       ...entry.tool,
+      strictArguments: true,
+      description: [entry.tool.description, ...(entry.rules ?? []).map((rule) => rule.description), ...(entry.notes ?? []), `Returns: ${entry.returns}`].join("\n"),
+      prepare,
       execute(args, context) {
         context.abort?.throwIfAborted()
-        validateResourceAction(entry, args)
-        return entry.tool.execute(args, context)
+        return prepare(args).execute(context)
       },
     } satisfies ResourceToolDefinition)]
   })))
@@ -123,4 +135,13 @@ export function selectResourceExposureMode(generation: "v1" | "v2", codemode: un
   if (codemode !== true) return "direct"
   if (generation !== "v2") throw new Error("Resource Code Mode requires OpenCode V2")
   return "code"
+}
+
+/** OVA forwards V1 server options and V2 setup options without a private config file. */
+export function readResourceExposureMode(generation: "v1" | "v2", options: unknown): "direct" | "code" {
+  if (options === undefined) return selectResourceExposureMode(generation, undefined)
+  if (options === null || typeof options !== "object" || Array.isArray(options)) {
+    throw new TypeError("Resource plugin options must be an object")
+  }
+  return selectResourceExposureMode(generation, Object.hasOwn(options, "codemode") ? Reflect.get(options, "codemode") : undefined)
 }

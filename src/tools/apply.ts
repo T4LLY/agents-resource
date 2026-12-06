@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises"
 
 import type { Database } from "bun:sqlite"
-import { applyPatch, parsePatch } from "diff"
+import { applyPatch } from "diff"
+import { assertUnifiedDiffHunks } from "../document/unified-diff.js"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 
@@ -94,10 +95,7 @@ export async function applyResourceDiff(
   // File I/O can suspend long enough for the direct edge to be revoked.
   await assertSpaceAccessible(callerSessionID, selected.resource.space, dependencies.topology)
   dependencies.abort?.throwIfAborted()
-  const parsed = parsePatch(patch)
-  if (!parsed.some(({ hunks }) => hunks.length > 0)) {
-    throw new TypeError("diff must contain at least one unified diff hunk")
-  }
+  assertUnifiedDiffHunks(patch)
 
   const patched = applyPatch(selected.version.body, patch)
   if (patched === false) {

@@ -204,46 +204,52 @@ function parseQuotedKey(path: string, start: number): { readonly key: string; re
   throw new TypeError("JSON path contains an unterminated key")
 }
 
-/** Resolve the stable jq-compatible subset emitted by searchJsonStructural. */
-export function getJsonPathValue(source: string, path: string): unknown {
-  if (path === ".") return JSON.parse(source) as unknown
+/** Parse the same stable jq-compatible subset used by both validation and retrieval. */
+export function* parseJsonPath(path: string): IterableIterator<JsonPathSegment> {
   if (!path.startsWith(".")) throw new TypeError("JSON path must start with '.'")
-
-  let value = JSON.parse(source) as unknown
   let index = 1
-
   while (index < path.length) {
     if (path[index] !== "[") throw new TypeError("JSON path is not in canonical jq form")
     index += 1
-
     if (path[index] === '"') {
       const parsed = parseQuotedKey(path, index)
       index = parsed.next
       if (path[index] !== "]") throw new TypeError("JSON path key must end with ']'")
       index += 1
-      if (value === null || typeof value !== "object" || Array.isArray(value)) {
-        throw new RangeError("JSON path key does not address an object")
-      }
-      if (!Object.prototype.hasOwnProperty.call(value, parsed.key)) {
-        throw new RangeError("JSON path key does not exist")
-      }
-      value = Reflect.get(value, parsed.key)
+      yield { kind: "property", key: parsed.key }
       continue
     }
-
     const end = path.indexOf("]", index)
     if (end < 0) throw new TypeError("JSON array path must end with ']'")
     const literal = path.slice(index, end)
     if (!/^\d+$/u.test(literal)) throw new TypeError("JSON array index must be non-negative")
     const arrayIndex = Number(literal)
     if (!Number.isSafeInteger(arrayIndex)) throw new RangeError("JSON array index is too large")
-    if (!Array.isArray(value) || arrayIndex >= value.length) {
-      throw new RangeError("JSON array path does not exist")
-    }
-    value = value[arrayIndex]
     index = end + 1
+    yield { kind: "index", index: arrayIndex }
   }
+}
 
+/** Resolve the stable jq-compatible subset emitted by searchJsonStructural. */
+export function getJsonPathValue(source: string, path: string): unknown {
+  if (!path.startsWith(".")) throw new TypeError("JSON path must start with '.'")
+  let value = JSON.parse(source) as unknown
+  for (const segment of parseJsonPath(path)) {
+    if (segment.kind === "property") {
+      if (value === null || typeof value !== "object" || Array.isArray(value)) {
+        throw new RangeError("JSON path key does not address an object")
+      }
+      if (!Object.prototype.hasOwnProperty.call(value, segment.key)) {
+        throw new RangeError("JSON path key does not exist")
+      }
+      value = Reflect.get(value, segment.key)
+    } else {
+      if (!Array.isArray(value) || segment.index >= value.length) {
+        throw new RangeError("JSON array path does not exist")
+      }
+      value = value[segment.index]
+    }
+  }
   return value
 }
 

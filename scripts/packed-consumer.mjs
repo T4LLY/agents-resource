@@ -12,25 +12,37 @@ try {
   assert.equal(plugin, server)
   assert.equal(plugin.id, "agents-resource")
   const names = ["store", "apply", "diff", "get", "info", "sections", "slice", "lines", "search", "query", "like"]
-  const v1 = await plugin.server({ client: { session: { async get() { return { data: { id: "A" } } } } } })
-  try { assert.deepEqual(Object.keys(v1.tool).sort(), [...names].sort()) }
-  finally { await v1.dispose() }
-  let namespace = ""
-  const registered = []
-  const cleanup = await plugin.setup({
-    session: { async get({ sessionID }) { return { id: sessionID, location: { directory: process.cwd(), workspaceID: "test" } } } },
-    tool: { transform(callback) {
-      callback({ namespace(value) { namespace = value.name }, add(tool) { registered.push(`${namespace}_${tool.name}`) } })
-      return { dispose() {} }
-    } },
-  })
-  try { assert.deepEqual(registered.sort(), names.map((name) => `resource_${name}`).sort()) }
-  finally { await cleanup?.() }
+  const v1 = await plugin.server({ client: { session: { async get() { throw new Error("Unexpected Session inspection") } } } })
+  try {
+    assert.deepEqual(Object.keys(v1.tool), ["resource"])
+    assert.match(await v1.tool.resource.execute({}, { sessionID: "A" }), /RESOURCE ACTIONS/u)
+  } finally { await v1.dispose() }
+  for (const codemode of [false, true]) {
+    let namespace
+    const registered = []
+    const cleanup = await plugin.setup({
+      options: { codemode },
+      session: { async get() { throw new Error("Unexpected Session inspection") } },
+      tool: { transform(callback) {
+        callback({ namespace(value) { namespace = value.name }, add(tool) { registered.push(tool) } })
+        return { dispose() {} }
+      } },
+    })
+    try {
+      assert.equal(namespace, codemode ? "resource" : undefined)
+      assert.deepEqual(registered.map((tool) => tool.name).sort(), codemode ? names.sort() : ["resource"])
+      for (const tool of registered) {
+        assert.deepEqual(tool.options, codemode ? { namespace: "resource", codemode: true } : { codemode: false })
+        assert.equal(tool.input.safeParse({ unexpected: true }).success, false)
+      }
+      if (!codemode) assert.match((await registered[0].execute({}, { sessionID: "A" })).content, /RESOURCE ACTIONS/u)
+    } finally { await cleanup?.() }
+  }
   assert.equal(fetches, 0)
   assert.equal(existsSync(join(process.cwd(), ".agentresource")), false)
   // Also resolve the native optional sqlite-vec binary from the installed tree.
   const { openResourceDatabase } = await import("./node_modules/agents-resource/src/storage/database.ts")
   const db = openResourceDatabase(join(process.cwd(), "probe.db"))
   db.close(true)
-  console.log("PASS: installed root/server exports, V1/V2 mock registration (11 each), no model or workspace I/O, sqlite-vec database")
+  console.log("PASS: installed root/server exports, V1/V2 Direct and V2 Code mock registration, no model or workspace I/O, sqlite-vec database")
 } finally { globalThis.fetch = originalFetch }

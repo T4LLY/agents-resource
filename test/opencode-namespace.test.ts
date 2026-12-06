@@ -47,7 +47,7 @@ interface V2Tool {
   ): Promise<{ readonly content?: string }>
 }
 
-test("Resource V1 retains all eleven legacy names", async () => {
+test("Resource V1 defaults to one flat direct tool", async () => {
   const instance = plugin()
   const hooks = await instance.server({
     client: { session: { async get() { return { data: { id: "A" } } } } },
@@ -56,14 +56,14 @@ test("Resource V1 retains all eleven legacy names", async () => {
     dispose(): Promise<void>
   }
   try {
-    expect(Object.keys(hooks.tool)).toEqual(names)
+    expect(Object.keys(hooks.tool)).toEqual(["resource"])
     expect(Object.keys(hooks.tool)).not.toContain("resource_store")
   } finally {
     await hooks.dispose()
   }
 })
 
-test("Resource V2 registers and executes eleven direct namespaced tools", async () => {
+test("Resource V2 explicit Code Mode registers and executes eleven namespaced tools", async () => {
   const root = mkdtempSync(join(tmpdir(), "agent-resource-namespace-"))
   const instance = plugin()
   const tools = new Map<string, V2Tool>()
@@ -72,6 +72,7 @@ test("Resource V2 registers and executes eleven direct namespaced tools", async 
   let namespace = ""
   try {
     const cleanup = await instance.setup({
+      options: { codemode: true },
       session: {
         async get({ sessionID }: { readonly sessionID: string }) {
           return { id: sessionID, location: { directory: root, workspaceID: "namespace-test" } }
@@ -91,7 +92,7 @@ test("Resource V2 registers and executes eleven direct namespaced tools", async 
               })
             },
             add(tool) {
-              expect(tool.options).toEqual({ namespace: "resource", codemode: false })
+              expect(tool.options).toEqual({ namespace: "resource", codemode: true })
               tools.set(`${namespace}_${tool.name}`, tool)
             },
           })
@@ -106,7 +107,7 @@ test("Resource V2 registers and executes eleven direct namespaced tools", async 
     })
     try {
       expect(namespaceCalls).toBe(1)
-      expect([...tools.keys()]).toEqual(names.map((name) => `resource_${name}`))
+      expect([...tools.keys()].sort()).toEqual(names.map((name) => `resource_${name}`).sort())
       const context = { sessionID: "A", messageID: "message-A", agent: "worker" }
       const stored = await tools.get("resource_store")!.execute(
         { scope: "self", content: "# Resource\nContents\n" }, context,
@@ -132,6 +133,7 @@ test("Resource V2 fails closed if native namespaces are absent", async () => {
   let setupError: unknown
   try {
     await instance.setup({
+      options: { codemode: true },
       session: {
         async get({ sessionID }: { readonly sessionID: string }) {
           return { id: sessionID, location: { directory: "/test", workspaceID: "test" } }

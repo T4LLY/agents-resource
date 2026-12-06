@@ -10,8 +10,6 @@ import { createResourceOpenCodePlugin } from "../src/index.js"
 import type { LoadedPotionCodeModel } from "../src/resource/semantic-id/model2vec.js"
 import { createProductionRuntime } from "../src/runtime/production.js"
 
-const names = ["store", "apply", "diff", "get", "info", "sections", "slice", "lines", "search", "query", "like"]
-
 function model(): LoadedPotionCodeModel {
   return {
     modelID: "test", embeddingFingerprint: "test", dimensions: 256,
@@ -34,7 +32,7 @@ test("package root and server export the same loadable dual-generation plugin", 
     tool: Readonly<Record<string, unknown>>; dispose(): Promise<void>
   }
   try {
-    expect(Object.keys(hooks.tool)).toEqual(names)
+    expect(Object.keys(hooks.tool)).toEqual(["resource"])
   } finally { await hooks.dispose() }
 })
 
@@ -76,9 +74,9 @@ test("registered V1 store prepares runtime before execution and get reuses the d
     try {
       const context = { sessionID: "A", messageID: "m", agent: "worker", directory: root, worktree: root,
         abort: new AbortController().signal, metadata() {}, async ask() {} }
-      const stored = JSON.parse(await hooks.tool["store"]!.execute({ scope: "self", content: "node graph python" }, context)) as { id: string }
+      const stored = JSON.parse(await hooks.tool["resource"]!.execute({ action: "store", scope: "self", content: "node graph python" }, context)) as { id: string }
       expect(calls).toBe(1)
-      expect(await hooks.tool["get"]!.execute({ id: stored.id }, context)).toBe("node graph python")
+      expect(await hooks.tool["resource"]!.execute({ action: "get", id: stored.id }, context)).toBe("node graph python")
       expect(calls).toBe(1)
     } finally { await hooks.dispose() }
   } finally {
@@ -87,26 +85,42 @@ test("registered V1 store prepares runtime before execution and get reuses the d
   }
 })
 
-test("package default also registers eleven V2 namespaced Tools without model I/O", async () => {
-  const registered: string[] = []
-  let namespace = ""
-  const cleanup = await plugin.setup({
-    session: { async get({ sessionID }: { sessionID: string }) {
-      return { id: sessionID, location: { directory: "/unused", workspaceID: "test" } }
-    } },
-    tool: { transform(callback: (editor: {
-      namespace(value: { name: string }): void
-      add(tool: { name: string }): void
-    }) => void) {
-      callback({
-        namespace(value) { namespace = value.name },
-        add(tool) { registered.push(`${namespace}_${tool.name}`) },
-      })
-      return { dispose() {} }
-    } },
-  })
-  try { expect(registered).toEqual(names.map((name) => `resource_${name}`)) }
-  finally { await cleanup?.() }
+test("package default registers one V2 Direct Tool and Help needs no Session or model I/O", async () => {
+  for (const options of [undefined, { codemode: false }]) {
+    const tools: { name: string; options?: unknown; input: { safeParse(args: unknown): { success: boolean } }; execute(args: Record<string, unknown>, ctx: Record<string, unknown>): Promise<{ content: string }> }[] = []
+    const cleanup = await plugin.setup({
+      options,
+      session: { async get() { throw new Error("Unexpected Session inspection") } },
+      tool: { transform(callback: (editor: { add(tool: typeof tools[number]): void }) => void) {
+        callback({ add(tool) { tools.push(tool) } })
+        return { dispose() {} }
+      } },
+    })
+    try {
+      expect(tools.map((tool) => tool.name)).toEqual(["resource"])
+      const tool = tools[0]!
+      expect(tool.options).toEqual({ codemode: false })
+      expect(tool.input.safeParse({ action: "info", id: "x", extra: true }).success).toBe(false)
+      const ctx = { sessionID: "A", messageID: "m", agent: "worker" }
+      expect((await tool.execute({}, ctx)).content).toContain("RESOURCE ACTIONS")
+      expect((await tool.execute({ action: "help", topic: "store" }, ctx)).content).toContain("ACTION: store")
+      await expect(tool.execute({ action: "store", scope: "self" }, ctx)).rejects.toThrow("INVALID_ARGUMENT")
+      await expect(tool.execute({ action: "info", id: "x", extra: true }, ctx)).rejects.toThrow()
+      await expect(tool.execute({ action: "info", id: "x", content: "wrong" }, ctx)).rejects.toThrow("INVALID_ARGUMENT")
+      const signal = AbortSignal.abort(new Error("cancelled"))
+      await expect(tool.execute({}, { ...ctx, signal })).rejects.toThrow("cancelled")
+    } finally { await cleanup?.() }
+  }
+})
+
+test("invalid exposure options and V1 Code Mode fail before tool registration", async () => {
+  await expect(plugin.server(host(), { codemode: true })).rejects.toThrow("requires OpenCode V2")
+  await expect(plugin.server(host(), { codemode: "true" })).rejects.toThrow("boolean")
+  await expect(plugin.setup({
+    options: { codemode: 1 },
+    session: { async get() { throw new Error("Unexpected inspection") } },
+    tool: { transform() { throw new Error("Unexpected registration") } },
+  })).rejects.toThrow("boolean")
 })
 
 test("query and search never allocate the semantic-ID vocabulary before a store", async () => {

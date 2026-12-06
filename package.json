@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "agents-resource",
-  "version": "0.1.18",
+  "version": "0.1.19",
   "main": "./src/plugin.ts",
   "exports": {
     ".": "./src/plugin.ts",
@@ -19,7 +19,7 @@
   },
   "dependencies": {
     "@huggingface/tokenizers": "0.2.0",
-    "@t4lly/opencode-version-adapter": "0.5.4",
+    "@t4lly/opencode-version-adapter": "0.5.6",
     "diff": "9.0.0",
     "mdast-util-from-markdown": "2.0.3",
     "mdast-util-to-string": "4.0.0",

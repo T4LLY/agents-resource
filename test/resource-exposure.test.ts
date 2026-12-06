@@ -7,6 +7,7 @@ import {
   createDirectResourceTool,
   prepareResourceCall,
   selectResourceExposureMode,
+  readResourceExposureMode,
 } from "../src/exposure/direct-tool.js"
 import { createResourceToolRegistration } from "../src/index.js"
 
@@ -104,6 +105,11 @@ test("invalid, extraneous and conditional arguments fail before any operation", 
     { action: "query", id: "x", child_id: "C", query: "x" },
     { action: "query", scope: "child", query: "x" }, { action: "query", id: " ", query: "x" },
     { action: "like", id: " ", offset: 0 }, { action: "diff", id: "x", from_version: 0, to_version: 1 },
+    { action: "get", id: "x", path: ".[0]bad" },
+    { action: "get", id: "x", path: ".[-1]" },
+    { action: "apply", id: "x", diff: "not a patch" },
+    { action: "store", scope: "self", content: "\ud800" },
+    { action: "store", scope: "self", file: "bad\0name" },
     JSON.parse('{"action":"info","id":"x","__proto__":{}}'),
   ]
   for (const args of invalid) {
@@ -134,4 +140,13 @@ test("empty content and optional like offset stay valid; abort and mode checks a
   }
   expect(selectResourceExposureMode("v2", true)).toBe("code")
   expect(() => selectResourceExposureMode("v1", true)).toThrow("requires OpenCode V2")
+})
+
+test("standard host options select mode without an independent configuration", () => {
+  expect(readResourceExposureMode("v1", {})).toBe("direct")
+  expect(readResourceExposureMode("v2", { codemode: false })).toBe("direct")
+  expect(readResourceExposureMode("v2", { codemode: true })).toBe("code")
+  expect(() => readResourceExposureMode("v1", { codemode: true })).toThrow("requires OpenCode V2")
+  expect(() => readResourceExposureMode("v2", null)).toThrow("object")
+  expect(() => readResourceExposureMode("v2", { codemode: "false" })).toThrow("boolean")
 })

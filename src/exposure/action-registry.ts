@@ -4,6 +4,8 @@ import type {
   ResourceToolRegistration,
 } from "../adapter/opencode.js"
 import { parseResourceScopeSelector } from "../auth/space.js"
+import { assertUnifiedDiffHunks } from "../document/unified-diff.js"
+import { parseJsonPath } from "../search/json.js"
 
 export type ResourceArguments = Readonly<Record<string, unknown>>
 
@@ -68,6 +70,7 @@ const fileRule: Rule = {
   check(args) {
     const file = args["file"]
     if (typeof file !== "string") return
+    if (file.includes("\0")) throw new TypeError("file path must not contain NUL")
     if (file.trim() === "") throw new TypeError("file must be a non-empty path")
     if (process.platform === "win32" && /^[A-Za-z]:(?![\\/])/u.test(file)) {
       throw new TypeError("Drive-relative file paths are not supported")
@@ -77,9 +80,35 @@ const fileRule: Rule = {
 
 // Scalar schemas and descriptions remain owned by the existing operation definitions.
 // These entries add only constraints not expressible by that scalar schema and help metadata.
+const jsonPathRule: Rule = {
+  description: "path uses the canonical jq subset emitted by Resource search.",
+  check(args) {
+    if (typeof args["path"] === "string") {
+      // Consume the lazy parser without loading or allocating a Resource body.
+      for (const _segment of parseJsonPath(args["path"])) { /* syntax only */ }
+    }
+  },
+}
+
+const diffSyntaxRule: Rule = {
+  description: "Inline diff must contain at least one unified diff hunk.",
+  check(args) {
+    if (typeof args["diff"] === "string") assertUnifiedDiffHunks(args["diff"])
+  },
+}
+
+const contentSyntaxRule: Rule = {
+  description: "Inline content must be valid UTF-8 text (no unpaired surrogates).",
+  check(args) {
+    if (typeof args["content"] === "string" && /[\uD800-\uDFFF]/u.test(args["content"])) {
+      throw new TypeError("Resource body must be valid UTF-8 text")
+    }
+  },
+}
+
 const DOCUMENTATION = {
   get: {
-    rules: [exclusive("section", "path")],
+    rules: [exclusive("section", "path"), jsonPathRule],
     notes: ["version defaults to current; section is a zero-based Markdown section; path is a JSON search result path."],
     returns: "Raw selected content (JSON values serialized as text).",
     example: { id: "example-000", section: 2 },
@@ -122,13 +151,13 @@ const DOCUMENTATION = {
     example: { id: "example-000", offset: 0, limit: 100 },
   },
   store: {
-    rules: [scopeRule, exactlyOne("content", "file"), fileRule],
+    rules: [scopeRule, exactlyOne("content", "file"), fileRule, contentSyntaxRule],
     notes: ["Format is detected automatically; an empty content string is permitted."],
     returns: "JSON object: id, version (1).",
     example: { scope: "self", content: "# Notes" },
   },
   apply: {
-    rules: [exactlyOne("diff", "file"), fileRule],
+    rules: [exactlyOne("diff", "file"), fileRule, diffSyntaxRule],
     notes: ["Targets only the current version; the unified diff must apply cleanly and change the source."],
     returns: "JSON object: id, version (new immutable version).",
     example: { id: "example-000", diff: "@@ -1 +1 @@\n-old\n+new\n" },

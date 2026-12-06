@@ -22,9 +22,8 @@ same eleven domain operations and their existing semantics.
 
 ## Dependency and status
 
-The existing adapter dependency is `@t4lly/opencode-version-adapter@0.5.4`.
-Its exact support for configurable Code Mode, setup options, generation checks,
-strict input and unnamespaced direct registration must be established before
-runtime implementation; extend OVA if required rather than bypassing it.
-This revision supersedes the previous direct-only namespace contract in this
-same active change. It is a specification revision, not a claim of implementation.
+The original adapter dependency was `@t4lly/opencode-version-adapter@0.5.4`.
+Phase 2B uses the explicit exposure and strict input API in OVA 0.5.6.
+The manifest pins that release; refresh the lockfile from the actual registry.
+The registration implementation is in place, but actual model-visible
+exclusivity and host validation remain acceptance gates (see design.md).

@@ -48,11 +48,20 @@ mocked registration is not sufficient. In particular, a raw JSON string result
 is not automatically a structured JavaScript object; no new output schema is
 approved by this change.
 
-The configuration transport/location is not decided in the approved design.
-Prefer existing host plugin options if the pinned OVA/V1/V2 contracts support
-it; V2 documentation alone is insufficient. Resolve this with the user before
-introducing a new configuration file, environment variable, or precedence rule.
-No runtime implementation or version bump is included in this phase.
+OVA 0.5.6 forwards V1 server options and V2 `ctx.options` and provides
+`customToolExposure` and opt-in `strictArguments`. Use these existing plugin
+options for `codemode`; no private configuration file or new precedence rule
+is introduced. The native V2 configuration uses a plugin object with `package`
+and `options`. OVA validates the input it receives; the V1 outer schema and
+native error diagnostics remain host-controlled.
+
+Open host limitation: OVA does not expose a capability that establishes
+exclusive model visibility when the host disables Code Mode. Its native
+`codemode: true` request may then be exposed directly by the host. Resource
+registers only one selected surface, but cannot currently enforce the
+approved fail-closed visibility requirement. Do not mark that acceptance
+criterion complete or silently relax the normative spec. Resolve the host
+capability or obtain approval for an explicit contract amendment.
 
 ## Acceptance and measurement
 

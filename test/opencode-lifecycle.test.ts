@@ -80,8 +80,8 @@ async function storeInWorktree(
   worktree: string,
   content: string,
 ): Promise<void> {
-  await hooks.tool["store"]!.execute(
-    { scope: "self", content },
+  await hooks.tool["resource"]!.execute(
+    { action: "store", scope: "self", content },
     {
       sessionID: "session-A",
       directory: worktree,
@@ -102,6 +102,7 @@ async function setupV2Store(
 ) {
   let storeTool: V2StoreTool | undefined
   const cleanup = await plugin.setup({
+    options: { codemode: true },
     session: {
       async get({ sessionID }: { readonly sessionID: string }) {
         await beforeSessionRead?.()

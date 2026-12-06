@@ -9,7 +9,9 @@ The npm package and plugin ID are `agents-resource` (plural), despite the
 For OpenCode V2, merge the following entry into the existing `plugins` array
 in the server's `opencode.json(c)`, using the real package directory (not an
 individual file). Do not replace other config values or add a duplicate entry.
-Install the package dependencies in the directory with `bun install --frozen-lockfile`.
+Install the package dependencies with `bun install`. Commit the refreshed `bun.lock`
+after upgrading OVA to 0.5.6; subsequent installations may use
+`bun install --frozen-lockfile`.
 
 ```json
 {
@@ -17,15 +19,41 @@ Install the package dependencies in the directory with `bun install --frozen-loc
 }
 ```
 
-For a published npm package, use `agents-resource@0.1.17` only after that version
+For a published npm package, use `agents-resource@0.1.19` only after that version
 has actually been published. A locally active plugin is not evidence of an
 npm publication. Local source changes can require a host reload; do not restart
 a shared service with active sessions solely for this check.
 
 V1 uses the legacy `plugin` config key; use the installed package target or the
-V1 loader's supported file entrypoint. V1 names are unprefixed, V2 names are
-`resource_*`. This document does not assert runtime compatibility with an
-unexamined V1 release.
+V1 loader's supported file entrypoint. V1 and V2 default to one flat `resource` Tool. `resource({})` or
+`{"action":"help","topic":"get"}` returns documentation without Session or
+workspace I/O. To request V2 native Code Mode, replace the existing entry
+(rather than add a second entry):
+
+```json
+{
+  "plugins": [
+    {
+      "package": "file:///E:/Git/agent-resource",
+      "options": { "codemode": true }
+    }
+  ]
+}
+```
+
+`false` or omission selects Direct Mode. V1 rejects `true`. Reload is needed
+after changing options. No private configuration file is used. Existing
+permission rules targeting the eleven legacy names do not cover the new
+Direct Mode `resource` target; review those rules before enabling the plugin.
+Internal Session authorization is unchanged.
+
+Known host limitation: OVA 0.5.6 passes the native Code Mode request, but cannot
+prevent OpenCode 2.4.4 from exposing those methods directly if the host disables
+Code Mode. Do not treat this as verified exclusive visibility or use Code Mode
+where the host does not enable it. Host-level fail-closed enforcement is an
+outstanding acceptance gate. V1 controls only inputs received from the host;
+provider/outer host schema filtering and native validation diagnostics also
+require real-host verification.
 
 ## Verification gates
 
@@ -73,12 +101,13 @@ server logs when diagnosing setup errors.
 ## Remaining live acceptance
 
 Run a fresh test session in a disposable workspace on the actual V2 host;
-confirm all eleven names and their argument schemas are directly visible
-(not Code Mode). Run store with a short Markdown body, get the returned ID,
+confirm a single directly visible `resource` and its flat schema, then reload
+with Code Mode enabled and confirm eleven methods in the native catalog and no
+direct Resource Tool. Confirm rejected unknown fields at the host boundary. Run store with a short Markdown body, get the returned ID,
 query and like it, then exercise apply/diff and an invalid input. Confirm
 that the pinned Potion model is loaded on first model-dependent use and
 that closing the host releases the database. Repeat the corresponding
-unprefixed operations on an explicitly selected V1 host if claiming V1
+flat Direct Mode operations on an explicitly selected V1 host if claiming V1
 support. These checks, including independent numerical parity of the real
 Potion model, are not implied by the two probes above.
 

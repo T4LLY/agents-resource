@@ -85,6 +85,7 @@ async function startV2(
 ) {
   const tools = new Map<string, V2Tool>()
   const cleanup = await instance.setup({
+    options: { codemode: true },
     session: {
       async get({ sessionID }: { sessionID: string }) {
         const session = await inspect(sessionID)
@@ -201,7 +202,7 @@ test("v1 opens only accessed worktrees and checks their roots once", async () =>
     dispose(): Promise<void>
   }
   async function info(worktree: string) {
-    return hooks.tool["info"]!.execute({ id: "unknown" }, {
+    return hooks.tool["resource"]!.execute({ action: "info", id: "unknown" }, {
       sessionID: "caller", messageID: "m", agent: "worker",
       directory: worktree, worktree, abort: new AbortController().signal,
       metadata() {}, async ask() {},
@@ -279,7 +280,7 @@ test("v1 workspace aliases share the same completed root cleanup", async () => {
     dispose(): Promise<void>
   }
   function info(path: string) {
-    return hooks.tool["info"]!.execute({ id: "live" }, {
+    return hooks.tool["resource"]!.execute({ action: "info", id: "live" }, {
       sessionID: "caller", messageID: "m", agent: "worker",
       directory: path, worktree: path, abort: new AbortController().signal,
       metadata() {}, async ask() {},

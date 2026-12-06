@@ -6,6 +6,8 @@ import {
   type ResourceToolExecutionContext,
   type ResourceToolRegistration,
 } from "./adapter/opencode.js"
+import { createResourceActionRegistry } from "./exposure/action-registry.js"
+import { createCodeResourceTools, createDirectResourceTool, readResourceExposureMode } from "./exposure/direct-tool.js"
 import type { TokenCounter } from "./resource/model.js"
 import type { Model2VecModel } from "./resource/semantic-id/model2vec.js"
 import type { PotionSemanticBaseGenerator } from "./resource/semantic-id/tags.js"
@@ -110,8 +112,12 @@ export function createResourceOpenCodePlugin(
   const cleanups = new WeakMap<ResourceOpenCodeHost, () => Promise<void>>()
   return createOpenCodeResourcePlugin({
     id: runtime.id,
-    v2ToolNamespace: { name: "resource", description: "Session-scoped Resource tools" },
-    createTools(host) {
+    selectExposure(generation, options) {
+      return readResourceExposureMode(generation, options) === "code"
+        ? { codemode: true, namespace: { name: "resource", description: "Session-scoped Resource tools" } }
+        : { codemode: false }
+    },
+    createTools(host, exposure) {
       const databases = new WorkspaceResourceDatabases()
       const startupByDatabase = new Map<Database, Promise<void>>()
       const activeTools = new Set<Promise<string>>()
@@ -163,7 +169,7 @@ export function createResourceOpenCodePlugin(
         ...(runtime.now === undefined ? {} : { now: runtime.now }),
       })
 
-      return Object.freeze(Object.fromEntries(
+      const wrapped = Object.freeze(Object.fromEntries(
         Object.entries(tools).map(([name, tool]) => [name, Object.freeze({
           ...tool,
           async execute(
@@ -195,6 +201,10 @@ export function createResourceOpenCodePlugin(
           },
         })]),
       ))
+      const registry = createResourceActionRegistry(wrapped)
+      return exposure?.codemode === true
+        ? createCodeResourceTools(registry)
+        : Object.freeze({ resource: createDirectResourceTool(registry) })
     },
     async cleanup(host) {
       const cleanup = cleanups.get(host)
