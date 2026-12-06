@@ -50,6 +50,10 @@ export interface Model2VecModel {
   effectiveVocabularyVector(tokenID: number, target: Float64Array): void
 }
 
+export interface LoadedPotionCodeModel extends Model2VecModel {
+  countTokens(text: string): number
+}
+
 interface ModelConfig {
   readonly normalize?: unknown
 }
@@ -280,7 +284,7 @@ function unknownTokenID(tokenizerJSON: unknown, tokenizer: TokenizerLike): numbe
     : undefined
 }
 
-class LoadedModel2Vec implements Model2VecModel {
+class LoadedModel2Vec implements LoadedPotionCodeModel {
   readonly modelID = POTION_CODE_MODEL_ID
   readonly embeddingFingerprint: string
   readonly dimensions: number
@@ -369,6 +373,10 @@ class LoadedModel2Vec implements Model2VecModel {
     }
   }
 
+  countTokens(text: string): number {
+    return this.#tokenizer.encode(text, { add_special_tokens: false }).ids.length
+  }
+
   encode(text: string): Float64Array {
     const encoding = this.#tokenizer.encode(text, { add_special_tokens: false })
     const ids = this.unknownTokenID === undefined
@@ -408,7 +416,7 @@ class LoadedModel2Vec implements Model2VecModel {
 }
 
 /** Load the pinned Potion Model2Vec snapshot from a local Hugging Face model directory. */
-export async function loadPotionCodeModel(directory: string): Promise<Model2VecModel> {
+export async function loadPotionCodeModel(directory: string): Promise<LoadedPotionCodeModel> {
   const [tokenizerText, configText, tensors] = await Promise.all([
     readFile(join(directory, TOKENIZER_FILENAME), "utf8"),
     readFile(join(directory, CONFIG_FILENAME), "utf8"),

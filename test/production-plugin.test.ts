@@ -1,0 +1,110 @@
+import { expect, test } from "bun:test"
+import { mkdtempSync } from "node:fs"
+import { rm } from "node:fs/promises"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+
+import plugin from "agents-resource"
+import serverPlugin from "agents-resource/server"
+import { createResourceOpenCodePlugin } from "../src/index.js"
+import type { LoadedPotionCodeModel } from "../src/resource/semantic-id/model2vec.js"
+import { createProductionRuntime } from "../src/runtime/production.js"
+
+const names = ["store", "apply", "diff", "get", "info", "sections", "slice", "lines", "search", "query", "like"]
+
+function model(): LoadedPotionCodeModel {
+  return {
+    modelID: "test", embeddingFingerprint: "test", dimensions: 256,
+    tokens: ["node", "graph", "python"],
+    countTokens: (text) => text.length,
+    encode() { const output = new Float64Array(256); output[0] = 1; return output },
+    effectiveVocabularyVector(_id, target) { target.fill(0); target[0] = 1 },
+  }
+}
+
+function host() {
+  return { client: { session: { async get() { return { data: { id: "A" } } } } } }
+}
+
+test("package root and server export the same loadable dual-generation plugin", async () => {
+  expect(plugin).toBe(serverPlugin)
+  expect(plugin.id).toBe("agents-resource")
+  expect(typeof plugin.setup).toBe("function")
+  const hooks = await plugin.server(host()) as {
+    tool: Readonly<Record<string, unknown>>; dispose(): Promise<void>
+  }
+  try {
+    expect(Object.keys(hooks.tool)).toEqual(names)
+  } finally { await hooks.dispose() }
+})
+
+test("production initialization is lazy, single-flight and retryable", async () => {
+  let calls = 0
+  const runtime = createProductionRuntime(async () => {
+    calls += 1
+    if (calls === 1) throw new Error("offline")
+    return model()
+  })
+  const instance = createResourceOpenCodePlugin(runtime)
+  const hooks = await instance.server(host()) as { dispose(): Promise<void> }
+  try {
+    expect(calls).toBe(0)
+    await runtime.prepareTool!("get")
+    expect(calls).toBe(0)
+    const failed = await Promise.allSettled([runtime.prepareTool!("store"), runtime.prepareTool!("query")])
+    expect(failed.map((result) => result.status)).toEqual(["rejected", "rejected"])
+    expect(calls).toBe(1)
+    await Promise.all([runtime.prepareTool!("store"), runtime.prepareTool!("query")])
+    expect(calls).toBe(2)
+    expect(runtime.countTokens("abc")).toBe(3)
+    expect(runtime.model.embeddingFingerprint).toBe("test")
+    await runtime.prepareTool!("like")
+    expect(calls).toBe(2)
+  } finally { await hooks.dispose() }
+})
+
+test("registered V1 store prepares runtime before execution and get reuses the data", async () => {
+  const root = mkdtempSync(join(tmpdir(), "resource-production-"))
+  let calls = 0
+  const instance = createResourceOpenCodePlugin(createProductionRuntime(async () => {
+    calls += 1
+    return model()
+  }))
+  type Tool = { execute(args: Record<string, unknown>, context: Record<string, unknown>): Promise<string> }
+  try {
+    const hooks = await instance.server(host()) as { tool: Record<string, Tool>; dispose(): Promise<void> }
+    try {
+      const context = { sessionID: "A", messageID: "m", agent: "worker", directory: root, worktree: root,
+        abort: new AbortController().signal, metadata() {}, async ask() {} }
+      const stored = JSON.parse(await hooks.tool["store"]!.execute({ scope: "self", content: "node graph python" }, context)) as { id: string }
+      expect(calls).toBe(1)
+      expect(await hooks.tool["get"]!.execute({ id: stored.id }, context)).toBe("node graph python")
+      expect(calls).toBe(1)
+    } finally { await hooks.dispose() }
+  } finally {
+    Bun.gc(true)
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  }
+})
+
+test("package default also registers eleven V2 namespaced Tools without model I/O", async () => {
+  const registered: string[] = []
+  let namespace = ""
+  const cleanup = await plugin.setup({
+    session: { async get({ sessionID }: { sessionID: string }) {
+      return { id: sessionID, location: { directory: "/unused", workspaceID: "test" } }
+    } },
+    tool: { transform(callback: (editor: {
+      namespace(value: { name: string }): void
+      add(tool: { name: string }): void
+    }) => void) {
+      callback({
+        namespace(value) { namespace = value.name },
+        add(tool) { registered.push(`${namespace}_${tool.name}`) },
+      })
+      return { dispose() {} }
+    } },
+  })
+  try { expect(registered).toEqual(names.map((name) => `resource_${name}`)) }
+  finally { await cleanup?.() }
+})

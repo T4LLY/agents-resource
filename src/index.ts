@@ -42,7 +42,7 @@ export type { ResourceToolDatabase } from "./tools/database.js"
 export interface ResourceToolRuntime {
   readonly database: ResourceToolDatabase
   readonly countTokens: TokenCounter
-  readonly semanticIDs: PotionSemanticBaseGenerator
+  readonly semanticIDs: Pick<PotionSemanticBaseGenerator, "generate">
   readonly model: Model2VecModel
   readonly ranking: QueryRankingPolicy
   readonly fragmenter?: MarkdownFragmenter
@@ -52,6 +52,7 @@ export interface ResourceToolRuntime {
 export interface ResourceOpenCodePluginRuntime
   extends Omit<ResourceToolRuntime, "database"> {
   readonly id: string
+  readonly prepareTool?: (name: string) => Promise<void>
 }
 
 /** Compose the complete public Resource Tool surface from project-owned Tool modules. */
@@ -173,6 +174,9 @@ export function createResourceOpenCodePlugin(
             context.abort?.throwIfAborted()
             const execution = Promise.resolve().then(async () => {
               const database = await beforeTool(context)
+              context.abort?.throwIfAborted()
+              if (disposed) throw new Error("Resource plugin setup is disposed")
+              await runtime.prepareTool?.(name)
               if (disposed) throw new Error("Resource plugin setup is disposed")
               context.abort?.throwIfAborted()
               invocationDatabases.set(context, database)

@@ -222,7 +222,7 @@ export function resourceSemanticText(body: string, mime: ResourceMime): string {
 }
 
 export function generateResourceSemanticBase(
-  generator: PotionSemanticBaseGenerator,
+  generator: Pick<PotionSemanticBaseGenerator, "generate">,
   body: string,
   mime: ResourceMime,
 ): SemanticBase {

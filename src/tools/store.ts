@@ -56,7 +56,7 @@ export interface StoreResourceInput {
 export interface StoreResourceDependencies {
   readonly topology: SessionTopology
   readonly countTokens: TokenCounter
-  readonly semanticIDs: PotionSemanticBaseGenerator
+  readonly semanticIDs: Pick<PotionSemanticBaseGenerator, "generate">
   readonly model: Model2VecModel
   readonly fragmenter?: MarkdownFragmenter
   readonly now?: () => Date
