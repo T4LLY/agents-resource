@@ -5,7 +5,7 @@ import { loadCachedPotionModel } from "./model-cache.js"
 
 const MODEL_TOOLS = new Set(["store", "apply", "search", "query", "like"])
 
-/** Defer model I/O and vocabulary preprocessing until a model-dependent Tool runs. */
+/** Load the model on demand; prepare ID vocabulary only for actual ID generation. */
 export function createProductionRuntime(
   loadModel: () => Promise<LoadedPotionCodeModel> = loadCachedPotionModel,
 ): ResourceOpenCodePluginRuntime {
@@ -21,10 +21,7 @@ export function createProductionRuntime(
   async function prepareTool(name: string): Promise<void> {
     if (!MODEL_TOOLS.has(name) || model !== undefined) return
     pending ??= Promise.resolve().then(async () => {
-      const loaded = await loadModel()
-      const generator = new PotionSemanticBaseGenerator(loaded)
-      semanticIDs = generator
-      model = loaded
+      model = await loadModel()
     }).finally(() => { pending = undefined })
     await pending
   }
@@ -53,7 +50,7 @@ export function createProductionRuntime(
     countTokens: (text) => requireModel().countTokens(text),
     semanticIDs: {
       generate(text, fallbackStem) {
-        if (semanticIDs === undefined) throw new Error("Resource semantic IDs are not initialized")
+        semanticIDs ??= new PotionSemanticBaseGenerator(requireModel())
         return semanticIDs.generate(text, fallbackStem)
       },
     },

@@ -38,7 +38,8 @@ function foldQuery(query: string): string {
 
 export function containsLiteralCaseInsensitive(source: string, query: string): boolean {
   if (query.length === 0) return false
-  return foldText(source).text.includes(foldQuery(query))
+  // Boolean JSON matching does not need Markdown source-offset maps.
+  return foldQuery(source).includes(foldQuery(query))
 }
 
 function utf8ByteOffset(source: string, characterOffset: number): number {

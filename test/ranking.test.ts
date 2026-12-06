@@ -454,3 +454,25 @@ test("query and like refresh only currently authorized spaces for a changed embe
     database.close()
   }
 })
+
+test("like ranks by direction rather than embedding magnitude", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    storeMarkdown(database, "seed", selfSpace("A"), "seed")
+    storeMarkdown(database, "parallel", selfSpace("A"), "parallel")
+    storeMarkdown(database, "angled", selfSpace("A"), "angled")
+    const scaled: Model2VecModel = {
+      ...model(), embeddingFingerprint: "non-unit-encoder",
+      encode(text) {
+        const vector = new Float64Array(256)
+        vector[0] = text === "parallel" ? 100 : 1
+        if (text === "angled") vector[1] = 1
+        return vector
+      },
+    }
+    const hits = await findSimilarResources(database, "A", { id: "seed" }, { topology, model: scaled })
+    expect(hits.map(({ id }) => id)).toEqual(["parallel", "angled"])
+    expect(hits[0]!.similarity).toBeCloseTo(1)
+    expect(hits[1]!.similarity).toBeCloseTo(Math.SQRT1_2)
+  } finally { database.close() }
+})

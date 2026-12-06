@@ -43,11 +43,21 @@ function normalizedEmbedding(model: Model2VecModel, text: string): Float32Array 
       `Embedding dimension mismatch: model declares ${model.dimensions}, encode returned ${encoded.length}`,
     )
   }
-  const output = new Float32Array(encoded.length)
-  for (let index = 0; index < encoded.length; index += 1) {
-    const value = encoded[index]!
+  // The vec0 index uses L2 distance, and like converts it to cosine similarity.
+  // Normalize before Float32 conversion, including quantized or injected models.
+  // Scale first to avoid overflow/underflow when squaring finite components.
+  let scale = 0
+  for (const value of encoded) {
     if (!Number.isFinite(value)) throw new Error("Embedding contains a non-finite value")
-    output[index] = value
+    scale = Math.max(scale, Math.abs(value))
+  }
+  const output = new Float32Array(encoded.length)
+  if (scale === 0) return output
+  let squared = 0
+  for (const value of encoded) squared += (value / scale) ** 2
+  const norm = Math.sqrt(squared)
+  for (let index = 0; index < encoded.length; index += 1) {
+    output[index] = (encoded[index]! / scale) / norm
   }
   return output
 }
@@ -63,7 +73,7 @@ export function embeddingProfile(model: Model2VecModel): string {
   if (typeof model.embeddingFingerprint !== "string" || model.embeddingFingerprint.trim().length === 0) {
     throw new Error("Embedding fingerprint must not be empty")
   }
-  return JSON.stringify(["embedding-profile-v1", model.modelID, model.dimensions, model.embeddingFingerprint])
+  return JSON.stringify(["embedding-profile-v2/unit-l2-f32", model.modelID, model.dimensions, model.embeddingFingerprint])
 }
 
 /**

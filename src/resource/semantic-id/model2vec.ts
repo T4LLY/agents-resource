@@ -68,7 +68,7 @@ interface ParsedTokenizerModel {
 interface NumericTensor {
   readonly dtype: TensorDType
   readonly shape: readonly number[]
-  readonly data: Float64Array | Int32Array
+  readonly data: Float32Array | Float64Array | Int32Array
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -160,7 +160,8 @@ function roundFloat16(value: number): number {
 }
 
 function tensorElementCount(shape: readonly number[]): number {
-  return shape.reduce((product, dimension) => product * dimension, 1)
+  const count = shape.reduce((product, dimension) => product * dimension, 1)
+  return assertSafeInteger(count, "tensor element count")
 }
 
 function parseNumericTensor(
@@ -179,11 +180,11 @@ function parseNumericTensor(
   const elementCount = tensorElementCount(metadata.shape)
   const view = new DataView(bytes.buffer, bytes.byteOffset + start, end - start)
   if (metadata.dtype === "I32" || metadata.dtype === "I64") {
-    const values = new Int32Array(elementCount)
     const width = metadata.dtype === "I32" ? 4 : 8
     if (view.byteLength !== elementCount * width) {
       throw new Error(`Safetensors byte length mismatch for ${name}`)
     }
+    const values = new Int32Array(elementCount)
     for (let index = 0; index < elementCount; index += 1) {
       const value = metadata.dtype === "I32"
         ? view.getInt32(index * 4, true)
@@ -196,11 +197,15 @@ function parseNumericTensor(
     return { dtype: metadata.dtype, shape: metadata.shape, data: values }
   }
 
-  const values = new Float64Array(elementCount)
   const width = metadata.dtype === "F16" ? 2 : metadata.dtype === "F32" ? 4 : 8
   if (view.byteLength !== elementCount * width) {
     throw new Error(`Safetensors byte length mismatch for ${name}`)
   }
+  // F16 and F32 values are represented exactly in Float32; retain F64 precision
+  // for F64 tensors. Validate the file range before allocating from its metadata.
+  const values = metadata.dtype === "F64"
+    ? new Float64Array(elementCount)
+    : new Float32Array(elementCount)
   for (let index = 0; index < elementCount; index += 1) {
     const offset = index * width
     values[index] = metadata.dtype === "F16"
@@ -229,7 +234,7 @@ async function loadSafetensors(path: string): Promise<{
   readonly mapping?: NumericTensor
   readonly weights?: NumericTensor
 }> {
-  const bytes = new Uint8Array(await readFile(path))
+  const bytes = await readFile(path)
   if (bytes.byteLength < 8) throw new Error("Safetensors file is too small")
   const prefix = new DataView(bytes.buffer, bytes.byteOffset, 8)
   const headerLength = Number(prefix.getBigUint64(0, true))
@@ -290,11 +295,11 @@ class LoadedModel2Vec implements LoadedPotionCodeModel {
   readonly dimensions: number
   readonly tokens: readonly string[]
   readonly unknownTokenID?: number
-  readonly #embedding: Float64Array
+  readonly #embedding: Float32Array | Float64Array
   readonly #embeddingDType: TensorDType
   readonly #embeddingRows: number
   readonly #mapping: Int32Array | undefined
-  readonly #weights: Float64Array | undefined
+  readonly #weights: Float32Array | Float64Array | undefined
   readonly #tokenizer: TokenizerLike
   readonly #normalize: boolean
 
@@ -308,7 +313,7 @@ class LoadedModel2Vec implements LoadedPotionCodeModel {
     readonly weights?: NumericTensor
     readonly normalize: boolean
   }) {
-    if (input.embedding.shape.length !== 2 || !(input.embedding.data instanceof Float64Array)) {
+    if (input.embedding.shape.length !== 2 || input.embedding.data instanceof Int32Array) {
       throw new Error("Model2Vec embeddings must be a rank-2 floating tensor")
     }
     const rows = input.embedding.shape[0]
@@ -336,7 +341,7 @@ class LoadedModel2Vec implements LoadedPotionCodeModel {
       }
     }
     if (input.weights !== undefined) {
-      if (!(input.weights.data instanceof Float64Array) || input.weights.shape.length !== 1) {
+      if (input.weights.data instanceof Int32Array || input.weights.shape.length !== 1) {
         throw new Error("Model2Vec weights must be a rank-1 floating tensor")
       }
       if (input.weights.data.length !== input.tokens.length) {
@@ -351,7 +356,7 @@ class LoadedModel2Vec implements LoadedPotionCodeModel {
     this.#embeddingDType = input.embedding.dtype
     this.#embeddingRows = rows
     this.#mapping = input.mapping?.data as Int32Array | undefined
-    this.#weights = input.weights?.data as Float64Array | undefined
+    this.#weights = input.weights?.data as Float32Array | Float64Array | undefined
     this.#tokenizer = input.tokenizer
     this.#normalize = input.normalize
     if (input.unknownTokenID !== undefined) this.unknownTokenID = input.unknownTokenID

@@ -136,11 +136,11 @@ export async function findSimilarResources(
   for (const space of await eligibleSpaces(database, callerSessionID, dependencies.topology)) {
     const spaceID = findResourceSpaceID(database, space)
     if (spaceID === undefined) continue
-    candidates.push(
-      ...withCurrentSemanticProfile(database, spaceID, dependencies.model, dependencies.fragmenter, undefined, () =>
-        findSemanticCandidates(database, spaceID, embedding, candidateKind),
-      ),
+    const matches = withCurrentSemanticProfile(database, spaceID, dependencies.model, dependencies.fragmenter, undefined, () =>
+      findSemanticCandidates(database, spaceID, embedding, candidateKind),
     )
+    // Avoid the engine argument-count limit when a Space contains many candidates.
+    for (const match of matches) candidates.push(match)
   }
   candidates.sort(byDistance)
 

@@ -301,7 +301,7 @@ test("same model name and dimensions do not reuse a different encoder's cached v
   try {
     const first = getOrCreateCachedEmbedding(database, model(), "identity", "text")
     const second = getOrCreateCachedEmbedding(database, changedModel(), "identity", "text")
-    expect(first[0]).toBe(1)
+    expect(first).toEqual(encodeSemanticText(model(), "text"))
     expect(second[0]).toBe(0)
     expect(second[10]).toBe(1)
     expect(count(database, "embedding_cache")).toBe(2)
@@ -326,4 +326,46 @@ test("failed fragment reconstruction rolls back all vector and cache changes", a
   } finally {
     database.close()
   }
+})
+
+// The retrieval representation has its own revision, independently of the ID encoder.
+test("unit-L2 retrieval refreshes the same model's older non-normalized profile", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const id = createMarkdownFixture(database)
+    const active = model()
+    indexCurrentResourceVersion(database, id, active)
+    const units = listIndexUnitRecords(database, id)
+    const lexical = database.query("SELECT * FROM search_fts ORDER BY rowid").all()
+    const legacy = JSON.stringify(["embedding-profile-v1", active.modelID, active.dimensions, active.embeddingFingerprint])
+    database.query("UPDATE embedding_cache SET profile = ?").run(legacy)
+    database.query("UPDATE index_units SET embedding_profile = ?").run(legacy)
+    const oldCacheCount = count(database, "embedding_cache")
+    await queryResources(database, "A", { scope: "self", query: "first" }, {
+      topology: refreshTopology, model: active, ranking: { rrfRankConstant: 60 },
+    })
+    expect(listIndexUnitRecords(database, id)).toEqual(units)
+    expect(database.query("SELECT * FROM search_fts ORDER BY rowid").all()).toEqual(lexical)
+    expect(database.query("SELECT DISTINCT embedding_profile FROM index_units").all()).toEqual([{ embedding_profile: embeddingProfile(active) }])
+    expect(count(database, "embedding_cache")).toBe(oldCacheCount * 2)
+  } finally { database.close() }
+})
+
+test("retrieval normalizes finite embeddings without overflow or underflow", () => {
+  function encoded(x: number, y: number): Model2VecModel {
+    return { ...model(), encode() {
+      const vector = new Float64Array(256)
+      vector[0] = x
+      vector[1] = y
+      return vector
+    } }
+  }
+  const expected = new Float32Array(256)
+  expected[0] = 0.6
+  expected[1] = 0.8
+  for (const scale of [1, 1e300, 1e-300]) {
+    expect(encodeSemanticText(encoded(3 * scale, 4 * scale), "x")).toEqual(expected)
+  }
+  expect(encodeSemanticText(encoded(0, 0), "x")).toEqual(new Float32Array(256))
+  expect(() => encodeSemanticText(encoded(Infinity, 0), "x")).toThrow("non-finite")
 })

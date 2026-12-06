@@ -108,3 +108,28 @@ test("package default also registers eleven V2 namespaced Tools without model I/
   try { expect(registered).toEqual(names.map((name) => `resource_${name}`)) }
   finally { await cleanup?.() }
 })
+
+test("query and search never allocate the semantic-ID vocabulary before a store", async () => {
+  let reads = 0
+  const original = model()
+  const runtime = createProductionRuntime(async () => ({
+    ...original,
+    effectiveVocabularyVector(id, target) {
+      reads += 1
+      original.effectiveVocabularyVector(id, target)
+    },
+  }))
+  await runtime.prepareTool!("query")
+  await runtime.prepareTool!("search")
+  await runtime.prepareTool!("apply")
+  expect(runtime.countTokens("abc")).toBe(3)
+  expect(runtime.model.encode("abc")[0]).toBe(1)
+  expect(reads).toBe(0)
+  await runtime.prepareTool!("store")
+  expect(reads).toBe(0)
+  const base = runtime.semanticIDs.generate("node graph python", "fallback")
+  expect(base.prefix).toBe("node-graph-python")
+  expect(reads).toBe(original.tokens.length)
+  expect(runtime.semanticIDs.generate("node graph python", "fallback")).toEqual(base)
+  expect(reads).toBe(original.tokens.length)
+})
