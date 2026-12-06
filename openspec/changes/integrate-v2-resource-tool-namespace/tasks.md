@@ -1,6 +1,31 @@
 # Tasks
 
+## Historical namespace integration (superseded exposure policy)
+
 - [x] Pass the V2-only namespace option to OVA from the assembled Resource plugin.
-- [x] Preserve V1 tool names and direct V2 tool exposure.
-- [x] Exercise registration, execution and cleanup with a V2 host mock.
-- [ ] Verify with actual OpenCode V2.1.4 and V1.19.3 with OVA 0.5.4.
+- [x] Preserve V1 tool names and direct V2 tool exposure under the former contract.
+- [x] Exercise registration, execution and cleanup with a V2 host mock under the former contract.
+
+The former live verification task was not completed; the new acceptance gates
+below replace it. Historical checks do not count as verification of the new mode.
+
+## Phase 1: OpenSpec
+
+- [x] Replace the former direct-only namespace contract with exclusive Direct/Code Mode requirements.
+- [x] Specify shared operation definitions, flat validation, progressive Help and unchanged domain semantics.
+- [x] Align the active production entrypoint specification with the selected surface.
+- [ ] Confirm configuration transport/location and verify the pinned OVA capability contract before runtime implementation.
+- [ ] Run strict OpenSpec validation.
+
+## Phase 2: Implementation
+
+- [ ] Extend OVA if required, verify it independently and pin the compatible release.
+- [ ] Implement shared registry, flat dispatcher and side-effect-free Help with strict argument validation.
+- [ ] Wire exclusive setup-time mode selection into the production entrypoint and preserve existing authorization/lifecycle handling.
+- [ ] Update registration, package and operation regression tests and document the configuration and permission migration.
+
+## Phase 3: Integration and measurement
+
+- [ ] Run typecheck, Bun tests, strict OpenSpec validation and package probes.
+- [ ] Verify actual supported V1 and V2 host registration, schema materialization, discovery, execution, invalid input, cancellation and disposal in the applicable modes.
+- [ ] Measure model-facing schema/catalog and total interaction token counts under comparable conditions, including Help and search overhead.

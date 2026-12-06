@@ -1,32 +1,109 @@
 ## ADDED Requirements
 
-### Requirement: Use a native namespace for the assembled V2 Resource Tool surface
+### Requirement: Select one Resource exposure mode at setup
 
-The assembled Resource plugin SHALL register its eleven public Tools with the
-OpenCode V2 native namespace `resource`, exposing effective names
-`resource_store`, `resource_apply`, `resource_diff`, `resource_get`,
-`resource_info`, `resource_sections`, `resource_slice`, `resource_lines`,
-`resource_search`, `resource_query`, and `resource_like`. The V2 tools SHALL
-remain directly model-visible (`codemode: false`).
+The assembled plugin SHALL select its Tool exposure using the boolean setting
+`codemode`. An omitted setting or `false` SHALL select Direct Mode. `true`
+SHALL select Code Mode only on V2. Invalid non-boolean values and Code Mode
+on V1 SHALL fail setup with a clear error. The selected mode SHALL remain fixed
+for the lifetime of that setup; changing it requires plugin reload or host
+restart. Neither mode SHALL expose compatibility aliases or the other mode's
+Tool surface. Existing low-level adapter consumers SHALL retain their previous
+behavior unless they explicitly select new registration options.
 
-On OpenCode V1 the assembled Resource plugin SHALL preserve the eleven existing
-unprefixed Tool names. Namespace selection SHALL NOT change Tool schemas,
-results, Session-based authorization, workspace-local database selection, or
-setup-scoped cleanup. A V2 host that cannot register the requested native
-namespace SHALL fail closed rather than silently registering unprefixed tools.
+#### Scenario: Default and explicit Direct Mode
+- **WHEN** V1 or V2 sets up the plugin with `codemode` absent or false
+- **THEN** precisely one Resource Tool named `resource` is directly model-visible
+- **AND** the legacy eleven direct Tools and Code Mode Resource methods are not registered
 
-The low-level Resource OpenCode adapter SHALL keep namespace configuration
-optional so existing consumers that omit it retain their former registration
-names on both generations.
+#### Scenario: Explicit V2 Code Mode
+- **WHEN** V2 sets up the plugin with `codemode: true`
+- **THEN** the native `resource` namespace contains `store`, `apply`, `diff`, `get`, `info`, `sections`, `slice`, `lines`, `search`, `query`, and `like`, with Code Mode enabled
+- **AND** those methods are discoverable through the host Code Mode catalog rather than the direct model Tool list
+- **AND** no direct `resource` Tool or separate Resource Help method is registered
 
-#### Scenario: One assembled Resource plugin runs on V1 and V2
-- **WHEN** the assembled Resource plugin is loaded on OpenCode V1
-- **THEN** its Tools are registered as `store`, `get`, `search`, and the other original unprefixed names
-- **AND** their Tool arguments and results remain unchanged
-- **WHEN** the same plugin is loaded on OpenCode V2 with namespace support
-- **THEN** its Tools are registered as `resource_store`, `resource_get`, `resource_search`, and the other `resource_`-prefixed names
-- **AND** the Tools are directly callable without Code Mode
+#### Scenario: Unsupported or invalid mode
+- **WHEN** a configuration value is not boolean, V1 requests Code Mode, or the required host registration capability cannot be provided
+- **THEN** setup fails explicitly without silently switching modes or publishing a partial Resource Tool surface
 
-#### Scenario: V2 cannot provide the native namespace
-- **WHEN** an assembled Resource plugin initializes on a V2 host without native namespace support
-- **THEN** setup fails rather than exposing the Tool surface under unexpected names
+#### Scenario: Change mode without changing stored data
+- **WHEN** an existing installation reloads with the other supported mode
+- **THEN** its Resource ids, immutable versions, indexes, scopes and workspace database selection remain unchanged
+- **AND** only the selected exposure is registered for the new setup
+
+### Requirement: Use a flat Direct Mode operation contract
+
+Direct Mode SHALL expose the scalar `action` selector with values `get`,
+`info`, `like`, `lines`, `query`, `search`, `sections`, `slice`, `store`,
+`apply`, `diff`, and `help`. Arguments SHALL be flat fields, using the existing
+operation-specific names and types, not a nested `args` object or encoded JSON.
+`topic` SHALL be reserved for Help. The union of the existing scalar argument
+fields SHALL be optional in the shared public schema; operation-level validation
+SHALL enforce required fields, types, ranges, scope restrictions, mutually
+exclusive fields and conditional requirements. The host schema or dispatcher
+SHALL reject unknown fields and fields not belonging to the selected operation;
+unknown input SHALL NOT be silently stripped before validation. No implicit
+conversion, default write action or ignored extraneous argument is permitted.
+An omitted action SHALL select general Help only for an empty argument object.
+
+#### Scenario: Direct Resource retrieval
+- **WHEN** `resource` receives `{"action":"get","id":"example-000","section":2}`
+- **THEN** it delegates to the existing get operation with those arguments
+- **AND** returns the same raw content as that operation
+
+#### Scenario: Invalid Direct Mode call
+- **WHEN** an action is unknown, a required argument is absent, a value violates its operation contract, or an unrelated or unknown field is supplied
+- **THEN** the call fails with an actionable argument error and a Help hint
+- **AND** it performs no Resource mutation
+- **AND** purely input-dependent validation occurs before workspace startup, model loading or operation execution
+
+### Requirement: Provide progressive Direct Mode Help without Resource I/O
+
+The direct Tool description SHALL briefly explain the Resource purpose and how
+to discover actions using Help. `resource({})` and `resource({"action":"help"})`
+SHALL return concise plain-text general Help listing every operation and a
+short description. `resource({"action":"help","topic":"get"})`, or another
+valid action topic, SHALL return plain-text detailed Help for that action,
+including required and optional arguments, conditional rules, return format
+and an example. Unknown topics SHALL return an error with the valid topic list.
+Only `action` and `topic` are permitted in an explicit Help request. Omission
+of `action` with other fields SHALL be rejected. Help SHALL NOT inspect a
+Session, resolve workspace state, open SQLite, reclaim roots, initialize the
+model, read Resource content, or invoke any domain operation. Argument errors
+SHALL include a concise Help reference rather than the full manual.
+
+#### Scenario: Discover operations without an initialized workspace
+- **WHEN** a caller requests general or detailed Help before any Resource access
+- **THEN** it receives the requested documentation as plain text
+- **AND** no Session inspection, database initialization, cleanup or model loading occurs
+
+#### Scenario: Invalid Help request
+- **WHEN** the topic is unknown or unrelated fields accompany a Help request
+- **THEN** the caller receives an argument error and guidance without Resource I/O
+
+### Requirement: Share operation definitions and preserve Resource semantics
+
+Both modes SHALL derive operation argument metadata, descriptions, conditional
+validation and handler delegation from one action registry. Direct Mode Help
+SHALL use the same definitions, including operation return formats and examples;
+its metadata SHALL NOT be an independently maintained copy of the schema.
+Existing domain handlers SHALL retain their independent responsibilities.
+Code Mode SHALL preserve the existing operation-specific input contracts and
+use the host's native catalog for discovery. Each mode SHALL preserve the
+existing raw text or JSON result contract, including the existing serialization
+inside the Code Mode host result boundary, and SHALL NOT introduce an implicit
+batch operation, alter ranking, or change the Resource persistence format.
+Both modes SHALL retain current Session/edge authorization, cancellation and
+setup-scoped cleanup. Direct Mode exposes one host permission target rather
+than eleven action-specific targets; this limitation SHALL be documented.
+No new Resource permission system or implied authorization bypass is introduced.
+
+#### Scenario: Equivalent operations through either exposure
+- **WHEN** the same authorized caller invokes an equivalent operation with equivalent input in the two supported modes
+- **THEN** Resource effects and operation results are equivalent
+- **AND** unauthorized callers are rejected by the existing authorization boundary in either mode
+
+#### Scenario: Disposed plugin
+- **WHEN** either setup is disposed while Resource work is active
+- **THEN** admitted operations and database cleanup follow the existing lifecycle contract
+- **AND** stale registrations cannot start new Resource work
