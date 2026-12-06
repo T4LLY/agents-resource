@@ -35,7 +35,7 @@ function model(options: {
     },
     effectiveVocabularyVector(tokenID, target) {
       target.fill(0)
-      target[0] = tokenID >= 0 ? 1 : 0
+      target[tokenID] = 1
     },
   }
 }
@@ -72,7 +72,7 @@ test("store creates Resource, Version 1, Sections, semantic allocation, and curr
     )
 
     expect(result.version).toBe(1)
-    expect(result.id).toMatch(/^node-graph-python000$/u)
+    expect(result.id).toMatch(/^graph-node-python000$/u)
     expect(getResourceRecord(database, result.id)?.currentVersion).toBe(1)
     expect(getResourceRecord(database, result.id)?.rootSessionID).toBe("P")
     expect(getResourceVersionRecord(database, result.id, 1)?.body).toBe("# Alpha\nbody\n")
@@ -81,7 +81,41 @@ test("store creates Resource, Version 1, Sections, semantic allocation, and curr
     const allocation = database
       .query("SELECT prefix, ordinal FROM resource_id_allocations WHERE resource_id = ?")
       .get(result.id) as { readonly prefix: string; readonly ordinal: number }
-    expect(allocation).toEqual({ prefix: "node-graph-python", ordinal: 0 })
+    expect(allocation).toEqual({ prefix: "graph-node-python", ordinal: 0 })
+  } finally {
+    database.close()
+  }
+})
+
+test("legacy ids and allocations stay unchanged when new stores use sorted tags", async () => {
+  const database = openResourceDatabase(":memory:")
+  try {
+    const dependencies = writeDependencies()
+    const content = "# Alpha\nold value\n"
+    const legacy = await storeResource(database, "A", { scope: "self", content }, {
+      ...dependencies,
+      semanticIDs: { generate: () => ({
+        prefix: "node-graph-python",
+        tags: ["node", "graph", "python"],
+        usedFallback: false,
+      }) },
+    })
+    const current = await storeResource(database, "A", { scope: "self", content }, dependencies)
+    const next = await storeResource(database, "A", { scope: "self", content }, dependencies)
+    expect(legacy.id).toBe("node-graph-python000")
+    expect(current.id).toBe("graph-node-python000")
+    expect(next.id).toBe("graph-node-python001")
+    expect(await applyResourceDiff(database, "A", {
+      id: legacy.id,
+      diff: "@@ -1,2 +1,2 @@\n # Alpha\n-old value\n+new value\n",
+    }, dependencies)).toEqual({ id: legacy.id, version: 2 })
+    expect(getResourceVersionRecord(database, legacy.id, 1)?.body).toBe(content)
+    expect(getResourceVersionRecord(database, legacy.id, 2)?.body).toBe("# Alpha\nnew value\n")
+    const row = database.query(
+      "SELECT prefix, ordinal, tag_1, tag_2, tag_3 FROM resource_id_allocations WHERE resource_id = ?",
+    ).get(legacy.id)
+    expect(row).toEqual({ prefix: "node-graph-python", ordinal: 0,
+      tag_1: "node", tag_2: "graph", tag_3: "python" })
   } finally {
     database.close()
   }
@@ -91,7 +125,7 @@ test("store computes semantic index embeddings before the Resource write begins"
   const database = openResourceDatabase(":memory:")
   try {
     let encodeCalls = 0
-    const expectedID = "node-graph-python000"
+    const expectedID = "graph-node-python000"
     const activeModel = model({
       modelID: "write-store-precompute",
       onEncode() {
@@ -119,8 +153,8 @@ test("store retries when its precomputed Resource id preview is consumed", async
   try {
     let encodeCalls = 0
     const base = Object.freeze({
-      prefix: "node-graph-python",
-      tags: Object.freeze(["node", "graph", "python"]),
+      prefix: "graph-node-python",
+      tags: Object.freeze(["graph", "node", "python"]),
       usedFallback: false,
     })
     const activeModel = model({
@@ -140,7 +174,7 @@ test("store retries when its precomputed Resource id preview is consumed", async
       writeDependencies(activeModel),
     )
 
-    expect(stored.id).toBe("node-graph-python001")
+    expect(stored.id).toBe("graph-node-python001")
     expect(getResourceRecord(database, stored.id)?.currentVersion).toBe(1)
   } finally {
     database.close()

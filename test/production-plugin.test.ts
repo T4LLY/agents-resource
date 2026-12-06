@@ -17,7 +17,7 @@ function model(): LoadedPotionCodeModel {
     tokens: ["node", "graph", "python"],
     countTokens: (text) => text.length,
     encode() { const output = new Float64Array(256); output[0] = 1; return output },
-    effectiveVocabularyVector(_id, target) { target.fill(0); target[0] = 1 },
+    effectiveVocabularyVector(id, target) { target.fill(0); target[id] = 1 },
   }
 }
 
@@ -147,7 +147,7 @@ test("query and search never allocate the semantic-ID vocabulary before a store"
   await runtime.prepareTool!("store")
   expect(reads).toBe(0)
   const base = runtime.semanticIDs.generate("node graph python", "fallback")
-  expect(base.prefix).toBe("node-graph-python")
+  expect(base.prefix).toBe("graph-node-python")
   expect(reads).toBe(original.tokens.length)
   expect(runtime.semanticIDs.generate("node graph python", "fallback")).toEqual(base)
   expect(reads).toBe(original.tokens.length)

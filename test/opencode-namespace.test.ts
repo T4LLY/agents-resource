@@ -24,9 +24,9 @@ function plugin() {
       vector[0] = 1
       return vector
     },
-    effectiveVocabularyVector(_tokenID, target) {
+    effectiveVocabularyVector(tokenID, target) {
       target.fill(0)
-      target[0] = 1
+      target[tokenID] = 1
     },
   }
   return createResourceOpenCodePlugin({

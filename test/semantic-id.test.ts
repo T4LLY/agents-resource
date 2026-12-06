@@ -49,26 +49,51 @@ test("Houbridge token normalization and quality golden cases match", () => {
   }
 })
 
-test("Houbridge representative alias-group golden case selects node graph python", () => {
+test("Houbridge selects distinct semantic neighborhoods and sorts the tags", () => {
   const model = syntheticModel({
-    tokens: ["node", "node", "graph", "python", "123"],
-    query: [1, 0],
-    vectors: [
-      [1, 0],
-      [0.99, 0.01],
-      [0.95, 0.05],
-      [0.9, 0.1],
-      [0, 1],
-    ],
+    tokens: ["node", "nodes", "graph", "python", "123", "unknown"],
+    query: [3, 2, 1],
+    vectors: [[1, 0, 0], [0.99, -0.01, 0], [0, 1, 0], [0, 0, 1], [3, 2, 1], [3, 2, 1]],
+    unknownTokenID: 5,
   })
   expect(new PotionSemanticBaseGenerator(model).generate("node graph python", "caller-fallback")).toEqual({
-    prefix: "node-graph-python",
-    tags: ["node", "graph", "python"],
+    prefix: "graph-node-python",
+    tags: ["graph", "node", "python"],
     usedFallback: false,
   })
 })
 
-test("zero embedding alone selects the caller fallback and insufficient aliases fail", () => {
+test("ties use vocabulary order and the sorted prefix is independent of ranking order", () => {
+  const tokens = ["zulu", "alpha", "beta", "delta"]
+  const vectors = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]]
+  for (const query of [[1, 1, 1, 1], [1, 3, 2, 0]]) {
+    const model = syntheticModel({ tokens, vectors, query })
+    expect(new PotionSemanticBaseGenerator(model).generate("anything", "fallback").tags)
+      .toEqual(["alpha", "beta", "zulu"])
+  }
+})
+
+test("a duplicate normalized representative still suppresses its own neighborhood", () => {
+  const model = syntheticModel({
+    tokens: ["Node", "node!", "alias", "graph", "python"],
+    query: [4, 3, 2, 1],
+    vectors: [[1, 0, 0, 0], [0, 1, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0], [0, 0, 0, 1]],
+  })
+  expect(new PotionSemanticBaseGenerator(model).generate("anything", "fallback").tags)
+    .toEqual(["graph", "node", "python"])
+})
+
+test("cosine equal to the threshold is suppressed", () => {
+  const model = syntheticModel({
+    tokens: ["node", "alias", "graph", "python"],
+    query: [1, 0, 0, 0],
+    vectors: [[1, 0, 0, 0], [1, 1, 1, 1], [0, 1, 0, 0], [0, 0, 1, 0]],
+  })
+  expect(new PotionSemanticBaseGenerator(model, { aliasThreshold: 0.5 }).generate("anything", "fallback").tags)
+    .toEqual(["graph", "node", "python"])
+})
+
+test("zero embedding alone selects the caller fallback and insufficient neighborhoods fail", () => {
   const zero = syntheticModel({
     tokens: ["node", "graph", "python"],
     query: [0, 0],
@@ -83,9 +108,9 @@ test("zero embedding alone selects the caller fallback and insufficient aliases 
   const sparse = syntheticModel({
     tokens: ["node", "graph", "python"],
     query: [1, 0],
-    vectors: [[1, 0], [0, 1], [-1, 0]],
+    vectors: [[1, 0], [0.99, 0.01], [0.95, 0.05]],
   })
-  expect(() => new PotionSemanticBaseGenerator(sparse, { aliasThreshold: 0.9 }).generate(
+  expect(() => new PotionSemanticBaseGenerator(sparse).generate(
     "anything",
     "resource-unknown-content",
   )).toThrow(SemanticIDGenerationError)

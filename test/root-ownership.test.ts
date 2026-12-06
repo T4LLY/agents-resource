@@ -34,9 +34,9 @@ function model(): Model2VecModel {
       result[0] = 1
       return result
     },
-    effectiveVocabularyVector(_tokenID, target) {
+    effectiveVocabularyVector(tokenID, target) {
       target.fill(0)
-      target[0] = 1
+      target[tokenID] = 1
     },
   }
 }

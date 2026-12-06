@@ -52,7 +52,7 @@ Existing version bodies and their derived metadata SHALL NOT be modified by late
 
 Public Resource id generation SHALL reproduce the Houbridge semantic-id algorithm. New Resource creation SHALL derive one semantic prefix from the exact persisted version-1 text and append a prefix-local decimal ordinal.
 
-Semantic-id generation SHALL use `minishlab/potion-code-16M-v2`, cosine alias threshold `0.35`, and exactly three distinct normal tags. Model loading, vocabulary handling, normalization, tag filtering, representative selection, alias-group selection, and tag formatting SHALL follow the algorithm below.
+Semantic-id generation SHALL use `minishlab/potion-code-16M-v2`, cosine alias threshold `0.35`, and exactly three distinct normal tags. Model loading, vocabulary handling, normalization, tag filtering, representative selection, semantic neighborhood suppression, and tag formatting SHALL follow the algorithm below.
 
 For non-blank Markdown or JSON, semantic text SHALL be the exact persisted UTF-8 version-1 text. Blank content SHALL use the classified MIME string as semantic text.
 
@@ -62,19 +62,31 @@ The algorithm SHALL:
 2. derive effective vocabulary vectors from the model embedding, applying `token_mapping` and model weights when present,
 3. L2-normalize effective vocabulary vectors,
 4. L2-normalize the Resource embedding,
-5. rank all usable vocabulary atoms by cosine similarity to the Resource embedding,
-6. choose the highest-ranked usable vocabulary atom as the representative,
-7. form the alias group from usable vocabulary atoms whose cosine similarity to the representative is at least `0.35`,
-8. stably rank that alias group by descending similarity to the Resource embedding,
-9. normalize candidate atoms to public-id tags, remove duplicate normalized tags while preserving ranking order, and select the first three distinct tags,
-10. join those three tags with `-` to form the semantic prefix, and
+5. rank all usable vocabulary atoms with finite scores by cosine similarity to the Resource embedding,
+6. choose the highest-ranked remaining atom as the representative, breaking ties by the original vocabulary index (lowest index first),
+7. remove the representative and all remaining atoms with cosine similarity to it at least `0.35` from further consideration (non-finite similarities are not eligible),
+8. normalize the representative to a public-id tag and retain it only if non-empty and not already selected; neighborhood suppression occurs even if its tag is rejected,
+9. repeat steps 6–8 until three distinct tags have been selected, or fail if the remaining vocabulary is exhausted,
+10. sort the selected tags in ascending ASCII lexical order and join them with `-` to form the semantic prefix, and
 11. append the prefix-local ordinal directly to that prefix.
+
+This selection policy applies only to newly generated prefixes. Existing public ids, allocation rows, and stored tags SHALL NOT be rewritten or reordered. The existing Resource creation and ordinal allocation contracts remain unchanged.
 
 A non-finite Resource embedding SHALL fail semantic-id generation. A zero-length or zero-norm Resource embedding SHALL use fallback prefix `resource-unknown-content`. Other semantic-id failures SHALL NOT silently fall back.
 
 #### Scenario: Generate a normal semantic prefix
 - **WHEN** the three selected normalized tags are `node`, `graph`, and `python`
-- **THEN** the semantic prefix is `node-graph-python`
+- **THEN** the semantic prefix is `graph-node-python`
+
+#### Scenario: Distinct semantic neighborhoods are selected
+- **WHEN** the highest-ranked usable atom has aliases with cosine similarity at least `0.35`
+- **THEN** those aliases are excluded before the next representative is selected
+- **AND** if fewer than three distinct normalized tags can be selected, creation fails without allocating a Resource id
+
+#### Scenario: Existing Resource ids use the former tag order
+- **WHEN** a Resource was created under the former selection policy with id `node-graph-python000`
+- **THEN** its id, persisted tags and allocation history remain unchanged
+- **AND** newly generated `graph-node-python` prefixes use their own existing prefix-local allocation state
 
 #### Scenario: Potion produces a zero-vector embedding
 - **WHEN** the Resource embedding has zero usable norm
@@ -99,11 +111,12 @@ A vocabulary atom SHALL be unusable when any of the following applies:
 
 The model unknown token SHALL also be excluded when the model exposes an unknown-token id.
 
-For public-id tag formatting, normalized token text SHALL be lowercased, internal whitespace runs SHALL become `_`, and only ASCII `a-z`, digits `0-9`, and `_` SHALL remain. Tag uniqueness SHALL be case-insensitive. If fewer than three distinct usable tags remain in the alias group, Resource creation SHALL fail.
+For public-id tag formatting, normalized token text SHALL be lowercased, internal whitespace runs SHALL become `_`, and only ASCII `a-z`, digits `0-9`, and `_` SHALL remain. Tag uniqueness SHALL be case-insensitive. If the candidate vocabulary is exhausted before three distinct usable representative tags have been selected, Resource creation SHALL fail.
 
 #### Scenario: Duplicate normalized tags appear
 - **WHEN** two ranked vocabulary atoms normalize to the same public-id tag
 - **THEN** only the first ranked tag is retained
+- **AND** each representative suppresses its own neighborhood even if its normalized tag is a duplicate
 - **AND** selection continues until three distinct tags are selected or generation fails
 
 ### Requirement: Allocate Houbridge prefix-local ordinals atomically
@@ -119,12 +132,12 @@ The semantic-id allocation row, Resource row, and initial version SHALL be commi
 Committed semantic-id allocation rows SHALL remain retained when root-Session cleanup deletes Resources, so a previously committed `(prefix, ordinal)` is not reused for a different Resource.
 
 #### Scenario: First Resources share one prefix
-- **WHEN** two new Resources both derive prefix `node-graph-python`
-- **THEN** their ids are `node-graph-python000` and `node-graph-python001`
+- **WHEN** two new Resources both derive prefix `graph-node-python`
+- **THEN** their ids are `graph-node-python000` and `graph-node-python001`
 
 #### Scenario: Prefix ordinal exceeds three digits
-- **WHEN** the next ordinal for prefix `node-graph-python` is `1000`
-- **THEN** the Resource id is `node-graph-python1000`
+- **WHEN** the next ordinal for prefix `graph-node-python` is `1000`
+- **THEN** the Resource id is `graph-node-python1000`
 - **AND** the ordinal does not wrap or change the prefix
 
 #### Scenario: Concurrent stores share one prefix

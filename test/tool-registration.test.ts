@@ -19,9 +19,9 @@ function model(): Model2VecModel {
       output[0] = 1
       return output
     },
-    effectiveVocabularyVector(_tokenID, target) {
+    effectiveVocabularyVector(tokenID, target) {
       target.fill(0)
-      target[0] = 1
+      target[tokenID] = 1
     },
   }
 }

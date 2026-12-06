@@ -1,7 +1,7 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "agents-resource",
-  "version": "0.1.20",
+  "version": "0.1.21",
   "main": "./src/plugin.ts",
   "exports": {
     ".": "./src/plugin.ts",

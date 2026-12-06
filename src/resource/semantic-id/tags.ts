@@ -163,51 +163,55 @@ export class PotionSemanticBaseGenerator {
       throw new SemanticIDGenerationError("Potion semantic embedding dimension mismatch")
     }
 
+    // Mask inactive candidates with -Infinity, preserving vocabulary order for ties.
     const ranking = new Float64Array(this.#model.tokens.length)
-    let representativeID = -1
-    let representativeScore = -Infinity
-    for (let tokenID = 0; tokenID < this.#model.tokens.length; tokenID += 1) {
+    for (let tokenID = 0; tokenID < ranking.length; tokenID += 1) {
       const score = dot(this.#normalizedVocabulary[tokenID]!, query)
-      ranking[tokenID] = score
-      if (this.#qualityMask[tokenID] === true && Number.isFinite(score) && score > representativeScore) {
-        representativeScore = score
-        representativeID = tokenID
-      }
+      ranking[tokenID] = this.#qualityMask[tokenID] === true && Number.isFinite(score)
+        ? score
+        : -Infinity
     }
-    if (representativeID < 0) {
+
+    if (!ranking.some(Number.isFinite)) {
       throw new SemanticIDGenerationError("No usable Potion vocabulary atom matched the semantic content")
     }
 
-    const representative = this.#normalizedVocabulary[representativeID]!
-    const aliases: number[] = []
-    for (let tokenID = 0; tokenID < this.#model.tokens.length; tokenID += 1) {
-      if (this.#qualityMask[tokenID] !== true || !Number.isFinite(ranking[tokenID]!)) continue
-      if (dot(this.#normalizedVocabulary[tokenID]!, representative) >= this.#aliasThreshold) {
-        aliases.push(tokenID)
-      }
-    }
-    aliases.sort((left, right) => {
-      const difference = ranking[right]! - ranking[left]!
-      return difference === 0 ? left - right : difference
-    })
-
     const selected: string[] = []
     const seen = new Set<string>()
-    for (const tokenID of aliases) {
-      const tag = semanticIDTag(this.#model.tokens[tokenID]!)
-      if (tag.length === 0) continue
-      const key = tag.toLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
+    while (selected.length < this.#tagCount) {
+      let representativeID = -1
+      let representativeScore = -Infinity
+      for (let tokenID = 0; tokenID < ranking.length; tokenID += 1) {
+        const score = ranking[tokenID]!
+        if (score > representativeScore) {
+          representativeScore = score
+          representativeID = tokenID
+        }
+      }
+      if (representativeID < 0) break
+
+      // Houbridge suppresses the entire neighborhood before checking tag uniqueness.
+      const representative = this.#normalizedVocabulary[representativeID]!
+      ranking[representativeID] = -Infinity
+      for (let tokenID = 0; tokenID < ranking.length; tokenID += 1) {
+        if (ranking[tokenID] === -Infinity) continue
+        const similarity = dot(this.#normalizedVocabulary[tokenID]!, representative)
+        if (!(similarity < this.#aliasThreshold)) ranking[tokenID] = -Infinity
+      }
+
+      const tag = semanticIDTag(this.#model.tokens[representativeID]!)
+      if (tag.length === 0 || seen.has(tag)) continue
+      seen.add(tag)
       selected.push(tag)
-      if (selected.length === this.#tagCount) break
     }
     if (selected.length < this.#tagCount) {
       throw new SemanticIDGenerationError(
-        `Semantic alias group does not contain ${this.#tagCount} distinct usable tags at cosine >= ${this.#aliasThreshold}`,
+        `Semantic vocabulary does not contain ${this.#tagCount} distinct usable groups at cosine >= ${this.#aliasThreshold}`,
       )
     }
 
+    // Tags are ASCII; default sort gives the same lexical order as Python sorted().
+    selected.sort()
     return Object.freeze({
       prefix: selected.join("-"),
       tags: Object.freeze(selected),
