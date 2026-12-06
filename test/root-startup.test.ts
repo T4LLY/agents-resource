@@ -110,7 +110,7 @@ async function startV2(
     info(id: string) {
       const info = tools.get("info")
       if (info === undefined) throw new Error("info Tool is missing")
-      return info.execute({ id }, { sessionID: "caller", messageID: "m", agent: "worker" })
+      return info.execute({ id: `agent-resource:${id}` }, { sessionID: "caller", messageID: "m", agent: "worker" })
     },
   }
 }
@@ -118,8 +118,8 @@ async function startV2(
 test("v2 performs root cleanup before first Tool read and only once per workspace", async () => {
   const root = mkdtempSync(join(tmpdir(), "resource-root-startup-"))
   const worktree = join(root, "project")
-  seed(worktree, "old", "former-owner", "missing-root")
-  seed(worktree, "live", "caller", "caller")
+  seed(worktree, "root-test-old000", "former-owner", "missing-root")
+  seed(worktree, "root-test-live000", "caller", "caller")
   const inspections: string[] = []
   const instance = plugin()
   const started = await startV2(instance, worktree, async (sessionID) => {
@@ -130,10 +130,10 @@ test("v2 performs root cleanup before first Tool read and only once per workspac
     return { id: sessionID }
   })
   try {
-    await started.info("live")
-    expect(resourceIDs(worktree)).toEqual(["live"])
+    await started.info("root-test-live000")
+    expect(resourceIDs(worktree)).toEqual(["root-test-live000"])
     expect(inspections.filter((id) => id === "missing-root")).toHaveLength(1)
-    await started.info("live")
+    await started.info("root-test-live000")
     expect(inspections.filter((id) => id === "missing-root")).toHaveLength(1)
   } finally {
     await started.cleanup?.()
@@ -144,7 +144,7 @@ test("v2 performs root cleanup before first Tool read and only once per workspac
 test("concurrent v2 Tools wait for the same first cleanup, including during disposal", async () => {
   const root = mkdtempSync(join(tmpdir(), "resource-root-race-"))
   const worktree = join(root, "project")
-  seed(worktree, "old", "former-owner", "missing-root")
+  seed(worktree, "root-test-old000", "former-owner", "missing-root")
   let signalInspection!: () => void
   let resumeInspection!: () => void
   const entered = new Promise<void>((resolve) => { signalInspection = resolve })
@@ -160,14 +160,14 @@ test("concurrent v2 Tools wait for the same first cleanup, including during disp
     return { id: sessionID }
   })
   try {
-    const first = started.info("old").then(() => "success", () => "rejected")
+    const first = started.info("root-test-old000").then(() => "success", () => "rejected")
     await entered
-    const second = started.info("old").then(() => "success", () => "rejected")
+    const second = started.info("root-test-old000").then(() => "success", () => "rejected")
     let finished = false
     const closing = Promise.resolve(started.cleanup?.()).then(() => { finished = true })
     await Promise.resolve()
     expect(finished).toBe(false)
-    expect(resourceIDs(worktree)).toEqual(["old"])
+    expect(resourceIDs(worktree)).toEqual(["root-test-old000"])
     resumeInspection()
     expect(await first).toBe("rejected")
     expect(await second).toBe("rejected")
@@ -185,8 +185,8 @@ test("v1 opens only accessed worktrees and checks their roots once", async () =>
   const root = mkdtempSync(join(tmpdir(), "resource-root-v1-"))
   const worktreeA = join(root, "a")
   const worktreeB = join(root, "b")
-  seed(worktreeA, "old-a", "former-a", "missing-a")
-  seed(worktreeB, "old-b", "former-b", "missing-b")
+  seed(worktreeA, "root-test_old-a000", "former-a", "missing-a")
+  seed(worktreeB, "root-test_old-b000", "former-b", "missing-b")
   const inspected: string[] = []
   const instance = plugin()
   const hooks = await instance.server({
@@ -202,7 +202,7 @@ test("v1 opens only accessed worktrees and checks their roots once", async () =>
     dispose(): Promise<void>
   }
   async function info(worktree: string) {
-    return hooks.tool["resource"]!.execute({ action: "info", id: "unknown" }, {
+    return hooks.tool["resource"]!.execute({ action: "info", id: "agent-resource:root-test-unknown000" }, {
       sessionID: "caller", messageID: "m", agent: "worker",
       directory: worktree, worktree, abort: new AbortController().signal,
       metadata() {}, async ask() {},
@@ -211,7 +211,7 @@ test("v1 opens only accessed worktrees and checks their roots once", async () =>
   try {
     await expect(info(worktreeA)).rejects.toThrow()
     expect(resourceIDs(worktreeA)).toEqual([])
-    expect(resourceIDs(worktreeB)).toEqual(["old-b"])
+    expect(resourceIDs(worktreeB)).toEqual(["root-test_old-b000"])
     await expect(info(worktreeA)).rejects.toThrow()
     expect(inspected.filter((id) => id === "missing-a")).toHaveLength(1)
     await expect(info(worktreeB)).rejects.toThrow()
@@ -227,8 +227,8 @@ test("v1 opens only accessed worktrees and checks their roots once", async () =>
 test("failed root cleanup can retry and successful initialization is not repeated", async () => {
   const root = mkdtempSync(join(tmpdir(), "resource-root-retry-"))
   const worktree = join(root, "project")
-  seed(worktree, "old", "former-owner", "missing-root")
-  seed(worktree, "live", "caller", "caller")
+  seed(worktree, "root-test-old000", "former-owner", "missing-root")
+  seed(worktree, "root-test-live000", "caller", "caller")
   const db = openResourceDatabase(workspaceResourceDatabasePath(worktree))
   db.exec(`CREATE TRIGGER fail_cleanup BEFORE DELETE ON resources
     BEGIN SELECT RAISE(ABORT, 'temporary cleanup failure'); END`)
@@ -242,18 +242,18 @@ test("failed root cleanup can retry and successful initialization is not repeate
     return { id: sessionID }
   })
   try {
-    await expect(started.info("live")).rejects.toThrow("temporary cleanup failure")
-    expect(resourceIDs(worktree)).toEqual(["live", "old"])
+    await expect(started.info("root-test-live000")).rejects.toThrow("temporary cleanup failure")
+    expect(resourceIDs(worktree)).toEqual(["root-test-live000", "root-test-old000"])
     const repair = openResourceDatabase(workspaceResourceDatabasePath(worktree))
     try {
       repair.exec("DROP TRIGGER fail_cleanup")
     } finally {
       repair.close()
     }
-    await started.info("live")
-    expect(resourceIDs(worktree)).toEqual(["live"])
+    await started.info("root-test-live000")
+    expect(resourceIDs(worktree)).toEqual(["root-test-live000"])
     expect(missingCalls).toBe(2)
-    await started.info("live")
+    await started.info("root-test-live000")
     expect(missingCalls).toBe(2)
   } finally {
     await started.cleanup?.()
@@ -265,7 +265,7 @@ test("v1 workspace aliases share the same completed root cleanup", async () => {
   const root = mkdtempSync(join(tmpdir(), "resource-root-alias-"))
   const worktree = join(root, "project")
   const alias = join(root, "alias")
-  seed(worktree, "live", "caller", "caller")
+  seed(worktree, "root-test-live000", "caller", "caller")
   symlinkSync(worktree, alias, process.platform === "win32" ? "junction" : "dir")
   let inspections = 0
   const hooks = await plugin().server({
@@ -280,7 +280,7 @@ test("v1 workspace aliases share the same completed root cleanup", async () => {
     dispose(): Promise<void>
   }
   function info(path: string) {
-    return hooks.tool["resource"]!.execute({ action: "info", id: "live" }, {
+    return hooks.tool["resource"]!.execute({ action: "info", id: "agent-resource:root-test-live000" }, {
       sessionID: "caller", messageID: "m", agent: "worker",
       directory: path, worktree: path, abort: new AbortController().signal,
       metadata() {}, async ask() {},

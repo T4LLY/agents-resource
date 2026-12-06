@@ -1,3 +1,4 @@
+import { parsePublicResourceID, RESOURCE_ID_DESCRIPTION, withPublicResourceID } from "../resource/public-id.js"
 import { readFile } from "node:fs/promises"
 
 import type { Database } from "bun:sqlite"
@@ -9,7 +10,6 @@ import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../ad
 import {
   jsonResult,
   optionalString,
-  requireString,
   resolveToolFilePath,
   runAbortable,
 } from "./arguments.js"
@@ -164,12 +164,12 @@ export function createApplyResourceTool(
   return Object.freeze({
     description: "Apply one unified diff to the current Resource version.",
     args: Object.freeze({
-      id: Object.freeze({ type: "string" as const, minLength: 1 }),
+      id: Object.freeze({ type: "string" as const, minLength: 1, description: RESOURCE_ID_DESCRIPTION }),
       diff: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
       file: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
     }),
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
-      const id = requireString(args, "id")
+      const id = parsePublicResourceID(args["id"])
       const diff = optionalString(args, "diff")
       const file = optionalString(args, "file")
       const resolvedFile =
@@ -188,7 +188,7 @@ export function createApplyResourceTool(
           invocationDependencies,
         ),
       )
-      return jsonResult(result)
+      return jsonResult(withPublicResourceID(result))
     },
   })
 }

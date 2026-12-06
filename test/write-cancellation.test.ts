@@ -1,3 +1,4 @@
+import { formatPublicResourceID } from "../src/resource/public-id.js"
 import { expect, test } from "bun:test"
 
 import type { Model2VecModel } from "../src/resource/semantic-id/model2vec.js"
@@ -154,7 +155,7 @@ test("apply tool cancellation during child authorization preserves current versi
   try {
     const pending = tool.execute(
       {
-        id: stored.id,
+        id: formatPublicResourceID(stored.id),
         diff: "@@ -1,2 +1,2 @@\n # Original\n-version one\n+version two\n",
       },
       { sessionID: "A", abort: controller.signal },

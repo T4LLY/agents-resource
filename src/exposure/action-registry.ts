@@ -1,3 +1,4 @@
+import { parsePublicResourceID } from "../resource/public-id.js"
 import type {
   ResourceToolArgument,
   ResourceToolDefinition,
@@ -59,15 +60,6 @@ const queryScopeRule: Rule = {
   },
 }
 
-const nonBlankID: Rule = {
-  description: "id must not be whitespace only.",
-  check(args) {
-    if (typeof args["id"] === "string" && args["id"].trim() === "") {
-      throw new TypeError("id must be non-empty")
-    }
-  },
-}
-
 const fileRule: Rule = {
   description: "file must be a non-blank UTF-8 file path; relative paths use the host directory. Windows drive-relative paths are forbidden on Windows.",
   check(args) {
@@ -115,58 +107,57 @@ const DOCUMENTATION = {
     catalogNotes: ["version defaults to current; section is a zero-based Markdown section; path is a JSON search result path."],
     notes: ["Omit both section and path to read the full source. Use section only for Markdown and path only for JSON.", "Use info to estimate size, sections to discover section indexes, or lines/slice to read bounded excerpts.", "Copy a path returned by search; use the same version for both calls when consistency matters."],
     returns: "Raw selected content (JSON values serialized as text).",
-    examples: [{ id: "example-000", section: 2 }, { id: "example-000" }, { id: "example-001", path: '.["items"][0]["name"]', version: 1 }],
+    examples: [{ id: "agent-resource:example-markdown-notes000", section: 2 }, { id: "agent-resource:example-markdown-notes000" }, { id: "agent-resource:example-json-data000", path: '.["items"][0]["name"]', version: 1 }],
     relatedTopics: ["json_path", "coordinates", "versions", "scope"],
   },
   info: {
     catalogNotes: ["version defaults to current."],
     notes: ["Inspect metadata without reading the Resource body; useful before retrieving large content.", "Select a historical version explicitly if needed."],
     returns: "JSON object: id, version, mime, created_at, version_created_at, tokens, lines.",
-    examples: [{ id: "example-000" }, { id: "example-000", version: 1 }],
+    examples: [{ id: "agent-resource:example-markdown-notes000" }, { id: "agent-resource:example-markdown-notes000", version: 1 }],
     relatedTopics: ["versions", "scope"],
   },
   like: {
-    rules: [nonBlankID],
     catalogNotes: ["Current Markdown only. section selects a seed section; offset defaults to 0 and skips ranked Resources. Up to 10 hits."],
     notes: ["Search the caller's private space and accessible direct parent/child shared spaces.", "The seed Resource is excluded. Results are deduplicated by Resource; a section seed searches candidate sections.", "Results are ranked by semantic similarity, not certainty. For the next page use offset 10, then 20, etc."],
     returns: "JSON array: id, version, optional section, tokens, similarity.",
-    examples: [{ id: "example-000" }, { id: "example-000", section: 2, offset: 10 }],
+    examples: [{ id: "agent-resource:example-markdown-notes000" }, { id: "agent-resource:example-markdown-notes000", section: 2, offset: 10 }],
     relatedTopics: ["retrieval", "scope", "errors"],
   },
   lines: {
     catalogNotes: ["version defaults to current; offset and limit count logical lines, starting at offset 0."],
     notes: ["Use for complete logical lines; LF, CRLF and CR are preserved. Empty lines count; a trailing line ending does not add a line.", "Use search's one-based line minus 1 as offset. An offset at or past the end returns empty text."],
     returns: "Raw source text without synthetic line numbers.",
-    examples: [{ id: "example-000", offset: 0, limit: 20 }, { id: "example-000", version: 1, offset: 20, limit: 20 }],
+    examples: [{ id: "agent-resource:example-markdown-notes000", offset: 0, limit: 20 }, { id: "agent-resource:example-markdown-notes000", version: 1, offset: 20, limit: 20 }],
     relatedTopics: ["coordinates", "versions", "errors"],
   },
   query: {
-    rules: [exactlyOne("id", "scope"), queryScopeRule, nonBlankID],
+    rules: [exactlyOne("id", "scope"), queryScopeRule],
     catalogNotes: ["An id query searches current Markdown sections; a scope query ranks current Resources using lexical and applicable semantic indexes."],
     notes: ["Use scope to discover Resources in one selected space, or id to find sections of a known Markdown Resource.", "Results are ranked by descending Reciprocal Rank Fusion (RRF) score, not a probability or match percentage.", "For scoped hits pass id, version and optional section to get. For id hits pass the queried id and returned section to get; id hits refer to the current version and do not carry a version."],
     returns: "JSON array: id, version, optional section, tokens, score (scope); section, tokens, score (id).",
-    examples: [{ scope: "self", query: "SQLite transaction" }, { scope: "child", child_id: "child-session-id", query: "SQLite" }, { id: "example-000", query: "SQLite" }],
+    examples: [{ scope: "self", query: "SQLite transaction" }, { scope: "child", child_id: "child-session-id", query: "SQLite" }, { id: "agent-resource:example-markdown-notes000", query: "SQLite" }],
     relatedTopics: ["scope", "retrieval", "versions", "errors"],
   },
   search: {
     catalogNotes: ["version defaults to current. Literal Markdown or structural JSON search, up to 10 hits."],
     notes: ["Markdown uses case-insensitive literal substring matching, including overlapping matches. JSON matches keys and scalar values (strings, numbers, booleans and null) case-insensitively; a matching key can refer to an object or array.", "JSON does not search the serialized text of an entire object or array. Regular expressions and jq expressions are not evaluated.", "Use Markdown offsets with slice, line minus 1 with lines, or a returned JSON path with get. Search returns at most 10 hits, without pagination."],
     returns: "JSON array: offset, line, optional section (Markdown); path, tokens (JSON).",
-    examples: [{ id: "example-000", query: "transaction" }, { id: "example-001", query: "SQLite", version: 1 }],
+    examples: [{ id: "agent-resource:example-markdown-notes000", query: "transaction" }, { id: "agent-resource:example-json-data000", query: "SQLite", version: 1 }],
     relatedTopics: ["retrieval", "coordinates", "json_path", "errors"],
   },
   sections: {
     catalogNotes: ["version defaults to current; JSON has no Markdown sections."],
     notes: ["List section metadata without reading the body. Pass a returned index as get.section, using the same version if needed.", "JSON returns section_count 0 and an empty sections array."],
     returns: "JSON object: section_count, sections (index, path, tokens, lines).",
-    examples: [{ id: "example-000" }, { id: "example-000", version: 1 }],
+    examples: [{ id: "agent-resource:example-markdown-notes000" }, { id: "agent-resource:example-markdown-notes000", version: 1 }],
     relatedTopics: ["coordinates", "versions"],
   },
   slice: {
     catalogNotes: ["version defaults to current; offset and limit count Unicode code points, starting at offset 0."],
     notes: ["Use when you need a character range, including the offset returned by Markdown search. This is not a byte, UTF-16 code unit or grapheme-cluster count.", "An offset at or past the end returns empty text."],
     returns: "Raw selected source text.",
-    examples: [{ id: "example-000", offset: 0, limit: 100 }, { id: "example-000", version: 1, offset: 100, limit: 100 }],
+    examples: [{ id: "agent-resource:example-markdown-notes000", offset: 0, limit: 100 }, { id: "agent-resource:example-markdown-notes000", version: 1, offset: 100, limit: 100 }],
     relatedTopics: ["coordinates", "versions", "errors"],
   },
   store: {
@@ -182,14 +173,14 @@ const DOCUMENTATION = {
     catalogNotes: ["Targets only the current version; the unified diff must apply cleanly and change the source."],
     notes: ["Creates a new immutable version under the same id; previous versions remain readable. Invalid, conflicting or unchanged patches do not create a version.", "The inline example replaces a line 'old' with 'new' in a Resource containing old followed by a newline. A unified diff hunk can be supplied without file headers."],
     returns: "JSON object: id, version (new immutable version).",
-    examples: [{ id: "example-000", diff: "@@ -1 +1 @@\n-old\n+new\n" }, { id: "example-000", file: "update.diff" }],
+    examples: [{ id: "agent-resource:example-markdown-notes000", diff: "@@ -1 +1 @@\n-old\n+new\n" }, { id: "agent-resource:example-markdown-notes000", file: "update.diff" }],
     relatedTopics: ["versions", "errors", "scope"],
   },
   diff: {
     catalogNotes: ["Both versions belong to the same Resource."],
     notes: ["Compare two explicit versions of one id. This is read-only; use apply to create a new version."],
     returns: "Raw unified diff text.",
-    examples: [{ id: "example-000", from_version: 1, to_version: 2 }, { id: "example-000", from_version: 2, to_version: 1 }],
+    examples: [{ id: "agent-resource:example-markdown-notes000", from_version: 1, to_version: 2 }, { id: "agent-resource:example-markdown-notes000", from_version: 2, to_version: 1 }],
     relatedTopics: ["versions", "scope"],
   },
 } satisfies Record<string, ActionDocumentation>
@@ -240,6 +231,7 @@ export function validateScalarArguments(
 export function validateResourceAction(entry: ResourceActionDefinition, args: ResourceArguments): void {
   validateScalarArguments(entry.tool.args, args)
   for (const rule of entry.rules ?? []) rule.check(args)
+  if (args["id"] !== undefined) parsePublicResourceID(args["id"])
 }
 
 export function createResourceActionRegistry(tools: ResourceToolRegistration): ResourceActionRegistry {

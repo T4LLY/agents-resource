@@ -398,8 +398,8 @@ test("documented action examples execute against real handlers with fixture IDs 
     for (const action of RESOURCE_ACTIONS) {
       for (const example of registry[action].examples) {
         const args = { ...example } as Record<string, unknown>
-        if (args["id"] === "example-000") args["id"] = markdown.id
-        if (args["id"] === "example-001") args["id"] = json.id
+        if (args["id"] === "agent-resource:example-markdown-notes000") args["id"] = markdown.id
+        if (args["id"] === "agent-resource:example-json-data000") args["id"] = json.id
         if (args["child_id"] === "child-session-id") args["child_id"] = "C"
         const result = await call({ action, ...args })
         expect(typeof result).toBe("string")

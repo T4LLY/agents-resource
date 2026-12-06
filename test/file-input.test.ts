@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 import type { Model2VecModel } from "../src/resource/semantic-id/model2vec.js"
+import { formatPublicResourceID, parsePublicResourceID } from "../src/resource/public-id.js"
 import { PotionSemanticBaseGenerator } from "../src/resource/semantic-id/tags.js"
 import { getResourceRecord, getResourceVersionRecord } from "../src/storage/repository.js"
 import { openResourceDatabase } from "../src/storage/database.js"
@@ -76,7 +77,7 @@ test("store and apply resolve relative file inputs from host directory, not work
       { scope: "self", file: filename },
       { sessionID: "A", directory, worktree },
     )) as { readonly id: string }
-    expect(getResourceVersionRecord(database, stored.id, 1)?.body).toBe(exactBody)
+    expect(getResourceVersionRecord(database, parsePublicResourceID(stored.id), 1)?.body).toBe(exactBody)
 
     const seeded = await storeResource(database, "A", {
       scope: "self",
@@ -86,7 +87,7 @@ test("store and apply resolve relative file inputs from host directory, not work
     await writeFile(join(worktree, filename), "not a diff", "utf8")
 
     await apply.execute(
-      { id: seeded.id, file: filename },
+      { id: formatPublicResourceID(seeded.id), file: filename },
       { sessionID: "A", directory, worktree },
     )
     expect(getResourceVersionRecord(database, seeded.id, 2)?.body).toBe("# Existing\nfrom session file\n")
@@ -110,7 +111,7 @@ test("absolute file inputs work without directory, while invalid relative bases 
       { scope: "self", file: absoluteFile },
       { sessionID: "A" },
     )) as { readonly id: string }
-    expect(getResourceVersionRecord(database, absoluteStored.id, 1)?.body).toBe("absolute content\n")
+    expect(getResourceVersionRecord(database, parsePublicResourceID(absoluteStored.id), 1)?.body).toBe("absolute content\n")
 
     const beforeCount = database.query("SELECT COUNT(*) AS count FROM resources").get() as { count: number }
     await expect(store.execute(
@@ -135,21 +136,21 @@ test("absolute file inputs work without directory, while invalid relative bases 
       content: "# Existing\nold value\n",
     }, deps)
     await expect(apply.execute(
-      { id: seeded.id, file: "missing.diff" },
+      { id: formatPublicResourceID(seeded.id), file: "missing.diff" },
       { sessionID: "A" },
     )).rejects.toThrow("absolute host directory")
     await expect(apply.execute(
-      { id: seeded.id, file: "missing.diff" },
+      { id: formatPublicResourceID(seeded.id), file: "missing.diff" },
       { sessionID: "A", directory: "relative/session" },
     )).rejects.toThrow("absolute host directory")
     expect(getResourceRecord(database, seeded.id)?.currentVersion).toBe(1)
     expect(getResourceVersionRecord(database, seeded.id, 2)).toBeUndefined()
     await expect(apply.execute(
-      { id: seeded.id, file: "missing.diff" },
+      { id: formatPublicResourceID(seeded.id), file: "missing.diff" },
       { sessionID: "A", directory },
     )).rejects.toThrow()
     await expect(apply.execute(
-      { id: seeded.id, file: "  " },
+      { id: formatPublicResourceID(seeded.id), file: "  " },
       { sessionID: "A", directory },
     )).rejects.toThrow("file must be a non-empty path")
     expect(getResourceRecord(database, seeded.id)?.currentVersion).toBe(1)
@@ -157,7 +158,7 @@ test("absolute file inputs work without directory, while invalid relative bases 
 
     const absoluteDiff = join(root, "absolute.diff")
     await writeFile(absoluteDiff, "@@ -1,2 +1,2 @@\n # Existing\n-old value\n+absolute update\n", "utf8")
-    await apply.execute({ id: seeded.id, file: absoluteDiff }, { sessionID: "A" })
+    await apply.execute({ id: formatPublicResourceID(seeded.id), file: absoluteDiff }, { sessionID: "A" })
     expect(getResourceVersionRecord(database, seeded.id, 2)?.body).toBe("# Existing\nabsolute update\n")
   } finally {
     database.close()
@@ -186,7 +187,7 @@ test("Windows drive-relative file inputs reject without persisting mutations", a
       content: "# Existing\nold value\n",
     }, deps)
     await expect(apply.execute(
-      { id: seeded.id, file: "C:notes.txt" },
+      { id: formatPublicResourceID(seeded.id), file: "C:notes.txt" },
       { sessionID: "A", directory },
     )).rejects.toThrow("Drive-relative file paths are not supported")
     expect(getResourceRecord(database, seeded.id)?.currentVersion).toBe(1)
@@ -211,10 +212,10 @@ test("store file input preserves leading U+FEFF and rejects malformed UTF-8 with
       { scope: "self", file: validFile },
       { sessionID: "A", directory, worktree },
     )) as { readonly id: string }
-    expect(getResourceVersionRecord(database, stored.id, 1)?.body).toBe(exactBody)
+    expect(getResourceVersionRecord(database, parsePublicResourceID(stored.id), 1)?.body).toBe(exactBody)
     const persisted = database
       .query("SELECT raw_body FROM resource_versions WHERE resource_id = ?")
-      .get(stored.id) as { readonly raw_body: Uint8Array }
+      .get(parsePublicResourceID(stored.id)) as { readonly raw_body: Uint8Array }
     expect([...persisted.raw_body]).toEqual([...new TextEncoder().encode(exactBody)])
 
     const before = database.query("SELECT COUNT(*) AS count FROM resources").get() as {
@@ -257,7 +258,7 @@ test("apply file input preserves U+FEFF in valid diff content", async () => {
   try {
     await writeFile(diffFile, new TextEncoder().encode(diff))
     await apply.execute(
-      { id: seeded.id, file: diffFile },
+      { id: formatPublicResourceID(seeded.id), file: diffFile },
       { sessionID: "A", directory, worktree },
     )
     expect(getResourceVersionRecord(database, seeded.id, 2)?.body).toBe("\uFEFFnew value\n")

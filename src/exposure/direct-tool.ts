@@ -9,6 +9,7 @@ import {
   type ResourceArguments,
 } from "./action-registry.js"
 
+import { RESOURCE_ID_DESCRIPTION } from "../resource/public-id.js"
 import { isHelpTopic, renderResourceHelp, HELP_TOPIC_NAMES } from "./help-renderer.js"
 
 const ACTION_NAMES = [...RESOURCE_ACTIONS, "help"].join(", ")
@@ -25,7 +26,7 @@ export function createFlatResourceArguments(registry: ResourceActionRegistry): R
       if (Object.hasOwn(SELECTORS, key)) throw new Error(`Reserved Resource argument: ${key}`)
       const previous = fields.get(key)
       if (previous !== undefined && previous.type !== field.type) throw new Error(`Conflicting Resource argument type: ${key}`)
-      if (previous === undefined) fields.set(key, Object.freeze({ type: field.type, optional: true }))
+      if (previous === undefined) fields.set(key, Object.freeze({ type: field.type, optional: true, ...(key === "id" ? { description: RESOURCE_ID_DESCRIPTION } : {}) }))
     }
   }
   return Object.freeze(Object.fromEntries(fields))
@@ -66,7 +67,7 @@ export function createDirectResourceTool(registry: ResourceActionRegistry): Reso
   }
   return Object.freeze({
     strictArguments: true,
-    description: 'Store, retrieve, search, share and version session-scoped Resources. Call without arguments or use action="help" to discover operations and usage.',
+    description: 'Store, retrieve, search, share and version session-scoped Resources. IDs use agent-resource:<semantic-id>. Call without arguments or use action="help" to discover operations and usage.',
     args: createFlatResourceArguments(registry),
     prepare,
     execute(args, context) {

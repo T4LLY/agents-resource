@@ -19,6 +19,21 @@ MIME SHALL be exposed by `info` only and SHALL NOT be repeated in `search`, `que
 - **THEN** the Tool result is the exact section text
 - **AND** the text is not JSON-escaped inside a `content` field
 
+### Requirement: Namespace public Resource ids at the Tool boundary
+
+All public Resource `id` arguments and tool-owned Resource identifiers in results SHALL use the exact lowercase `agent-resource:<semantic-id>` URI form, with no authority, slash, query, fragment or percent-encoding. The semantic id consists of three hyphen-separated normalized ASCII tags (including the fallback prefix) and an appended decimal ordinal of at least three digits, as defined in the Resource specification. Bare ids, other schemes and malformed ids SHALL be rejected before Resource I/O. Direct and Code Mode SHALL share this contract. `child_id` SHALL remain a host Session ID, not a Resource URI.
+
+Only the Tool boundary SHALL add or remove the scheme; persisted Resource keys, ordinal allocation, index keys, authorization and version lifecycle SHALL remain unchanged. Existing Resources SHALL be accessible by adding the scheme to their existing semantic id, without database migration. Public `store`, `apply`, `info`, scoped `query`, and `like` result ids and the generated `diff` file label SHALL use the full URI. Section-only query results SHALL remain section-only. User content, JSON paths and diff hunks SHALL NOT be rewritten.
+
+#### Scenario: Reuse a stored legacy Resource
+- **WHEN** an existing Resource has internal semantic id `node-graph-python000`
+- **THEN** an authorized caller can read it with `agent-resource:node-graph-python000`
+- **AND** its database key and versions remain unchanged
+
+#### Scenario: Reject an unqualified or foreign id
+- **WHEN** an operation receives `node-graph-python000` or `houbridge:node-graph-python000` as its Resource id
+- **THEN** the Tool rejects the argument before database or Session inspection
+
 ### Requirement: Store a new Resource from content or a file
 
 `store` SHALL require one scope selector: `self`, `parent`, or `child`.

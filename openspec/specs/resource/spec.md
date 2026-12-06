@@ -36,21 +36,21 @@ JSON input SHALL NOT be normalized, pretty-printed, minified, key-sorted, or res
 
 ### Requirement: Keep Resource identity stable across immutable versions
 
-A Resource SHALL have one stable public Resource id and one or more immutable numbered versions.
+A Resource SHALL have one stable internal semantic id and its corresponding public Resource id and one or more immutable numbered versions.
 
 The initial stored content SHALL be version `1`. Each successful `apply` SHALL append exactly one new version whose number is the previous current version plus one.
 
-Existing version bodies and their derived metadata SHALL NOT be modified by later versions. The public Resource id SHALL be generated once from version `1` and SHALL NOT be regenerated when later versions are appended.
+Existing version bodies and their derived metadata SHALL NOT be modified by later versions. The internal semantic id SHALL be generated once from version `1` and SHALL NOT be regenerated when later versions are appended.
 
 #### Scenario: Apply succeeds twice
-- **WHEN** Resource `node-graph-python000` is stored as version 1
+- **WHEN** Resource `agent-resource:node-graph-python000` is stored as version 1
 - **AND** two subsequent applies succeed
-- **THEN** the same Resource id `node-graph-python000` has immutable versions 1, 2, and 3
+- **THEN** the same Resource id `agent-resource:node-graph-python000` has immutable versions 1, 2, and 3
 - **AND** version 3 is current
 
-### Requirement: Generate public Resource ids with the Houbridge semantic-id algorithm
+### Requirement: Generate semantic Resource ids with the Houbridge semantic-id algorithm
 
-Public Resource id generation SHALL reproduce the Houbridge semantic-id algorithm. New Resource creation SHALL derive one semantic prefix from the exact persisted version-1 text and append a prefix-local decimal ordinal.
+Internal semantic Resource id generation SHALL reproduce the Houbridge semantic-id algorithm. New Resource creation SHALL derive one semantic prefix from the exact persisted version-1 text and append a prefix-local decimal ordinal.
 
 Semantic-id generation SHALL use `minishlab/potion-code-16M-v2`, cosine alias threshold `0.35`, and exactly three distinct normal tags. Model loading, vocabulary handling, normalization, tag filtering, representative selection, semantic neighborhood suppression, and tag formatting SHALL follow the algorithm below.
 
@@ -70,7 +70,7 @@ The algorithm SHALL:
 10. sort the selected tags in ascending ASCII lexical order and join them with `-` to form the semantic prefix, and
 11. append the prefix-local ordinal directly to that prefix.
 
-This selection policy applies only to newly generated prefixes. Existing public ids, allocation rows, and stored tags SHALL NOT be rewritten or reordered. The existing Resource creation and ordinal allocation contracts remain unchanged.
+This selection policy applies only to newly generated prefixes. Existing internal semantic ids, allocation rows, and stored tags SHALL NOT be rewritten or reordered. The existing Resource creation and ordinal allocation contracts remain unchanged.
 
 A non-finite Resource embedding SHALL fail semantic-id generation. A zero-length or zero-norm Resource embedding SHALL use fallback prefix `resource-unknown-content`. Other semantic-id failures SHALL NOT silently fall back.
 
@@ -84,8 +84,8 @@ A non-finite Resource embedding SHALL fail semantic-id generation. A zero-length
 - **AND** if fewer than three distinct normalized tags can be selected, creation fails without allocating a Resource id
 
 #### Scenario: Existing Resource ids use the former tag order
-- **WHEN** a Resource was created under the former selection policy with id `node-graph-python000`
-- **THEN** its id, persisted tags and allocation history remain unchanged
+- **WHEN** a Resource was created under the former selection policy with internal id `node-graph-python000`
+- **THEN** its internal id, persisted tags and allocation history remain unchanged
 - **AND** newly generated `graph-node-python` prefixes use their own existing prefix-local allocation state
 
 #### Scenario: Potion produces a zero-vector embedding
@@ -123,9 +123,9 @@ For public-id tag formatting, normalized token text SHALL be lowercased, interna
 
 The decimal ordinal SHALL be local to the exact semantic prefix. The first committed Resource for a prefix SHALL use ordinal `000`; the next SHALL use `001`, and so on. Ordinals SHALL have a minimum width of three digits and SHALL expand naturally beyond `999`.
 
-Resource persistence SHALL retain semantic-id allocation state containing at least the public Resource id, semantic prefix, ordinal, and selected semantic tags. A `(prefix, ordinal)` pair and a public Resource id SHALL each be unique.
+Resource persistence SHALL retain semantic-id allocation state containing at least the internal semantic id, semantic prefix, ordinal, and selected semantic tags. A `(prefix, ordinal)` pair and an internal semantic id SHALL each be unique.
 
-Allocation SHALL occur under a SQLite `BEGIN IMMEDIATE` write transaction. Within that transaction, the next ordinal SHALL be computed as `COALESCE(MAX(ordinal), -1) + 1` over retained semantic-id allocation rows for the exact prefix. The public Resource id SHALL then be formatted exactly as `<prefix><ordinal>`, with no separator inserted between the semantic prefix and decimal ordinal.
+Allocation SHALL occur under a SQLite `BEGIN IMMEDIATE` write transaction. Within that transaction, the next ordinal SHALL be computed as `COALESCE(MAX(ordinal), -1) + 1` over retained semantic-id allocation rows for the exact prefix. The internal semantic id SHALL then be formatted exactly as `<prefix><ordinal>`, with no separator inserted between the semantic prefix and decimal ordinal.
 
 The semantic-id allocation row, Resource row, and initial version SHALL be committed atomically. If Resource creation fails, none of those writes SHALL be committed. Concurrent stores using the same semantic prefix SHALL not receive the same ordinal.
 
@@ -133,11 +133,11 @@ Committed semantic-id allocation rows SHALL remain retained when root-Session cl
 
 #### Scenario: First Resources share one prefix
 - **WHEN** two new Resources both derive prefix `graph-node-python`
-- **THEN** their ids are `graph-node-python000` and `graph-node-python001`
+- **THEN** their public ids are `agent-resource:graph-node-python000` and `agent-resource:graph-node-python001`
 
 #### Scenario: Prefix ordinal exceeds three digits
 - **WHEN** the next ordinal for prefix `graph-node-python` is `1000`
-- **THEN** the Resource id is `graph-node-python1000`
+- **THEN** the public Resource id is `agent-resource:graph-node-python1000`
 - **AND** the ordinal does not wrap or change the prefix
 
 #### Scenario: Concurrent stores share one prefix

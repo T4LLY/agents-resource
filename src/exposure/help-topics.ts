@@ -42,14 +42,15 @@ export const COMMON_HELP = {
       "Property names use JSON string escaping. Array indexes are non-negative safe integers (at most 9007199254740991) and must exist in the addressed array.",
       "Shorthand properties, wildcards, filters, pipes, array slices and general jq expressions are not supported. Missing keys or indexes and incompatible containers are errors.",
       "Use search to discover paths and copy the returned path directly into get. Specify the same version in both calls when consistency matters.",
-      'Example: {"action":"search","id":"example-001","query":"SQLite","version":1}',
+      'Example: {"action":"search","id":"agent-resource:example-json-data000","query":"SQLite","version":1}',
       'Example returned path: .["items"][0]["name"]',
-      `Then: ${JSON.stringify({ action: "get", id: "example-001", path: '.["items"][0]["name"]', version: 1 })}`,
+      `Then: ${JSON.stringify({ action: "get", id: "agent-resource:example-json-data000", path: '.["items"][0]["name"]', version: 1 })}`,
     ],
   },
   versions: {
     summary: "Immutable versions, updates and Session lifetime.",
     lines: [
+      "Resource IDs use agent-resource:<semantic-id>. Copy the entire returned id; bare IDs and other schemes are rejected. Existing stored Resources use the same internal identity.",
       "A Resource has a stable id and immutable versions. store creates a new Resource with version 1; apply creates a new version of an existing Resource.",
       "apply targets only the current version. Invalid, conflicting or unchanged patches do not create a version. Previous versions remain unchanged while the Resource exists.",
       "Read operations with an optional version default to the current version. diff requires two explicit versions; query and like operate on current versions only.",

@@ -1,8 +1,9 @@
+import { parsePublicResourceID, RESOURCE_ID_DESCRIPTION } from "../resource/public-id.js"
 import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 import type { SessionTopology } from "../auth/authorize.js"
-import { optionalInteger, requireInteger, requireString, throwIfAborted } from "./arguments.js"
+import { optionalInteger, requireInteger, throwIfAborted } from "./arguments.js"
 import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import {
@@ -36,17 +37,18 @@ export function createSliceResourceTool(
   return Object.freeze({
     description: "Read a Unicode-character slice from a Resource version.",
     args: Object.freeze({
-      id: Object.freeze({ type: "string" as const, minLength: 1 }),
+      id: Object.freeze({ type: "string" as const, minLength: 1, description: RESOURCE_ID_DESCRIPTION }),
       offset: Object.freeze({ type: "number" as const, integer: true, minimum: 0 }),
       limit: Object.freeze({ type: "number" as const, integer: true, minimum: 1 }),
       version: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 1 }),
     }),
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       throwIfAborted(context)
+      const id = parsePublicResourceID(args["id"])
       return sliceResourceContent(
         resolveResourceToolDatabase(database, context),
         context.sessionID,
-        requireString(args, "id"),
+        id,
         requireInteger(args, "offset", 0),
         requireInteger(args, "limit", 1),
         topology,

@@ -28,6 +28,7 @@ export function renderResourceHelp(registry: ResourceActionRegistry, topic?: Hel
       "RESOURCE ACTIONS",
       ...RESOURCE_ACTIONS.map((name) => `${name.padEnd(9)} ${registry[name].tool.description}`),
       "help      Show operation documentation or common concepts.",
+      "Resource IDs begin with agent-resource:; copy the complete returned id.",
       "COMMON TOPICS",
       ...COMMON_HELP_TOPICS.map((name) => `${name}: ${COMMON_HELP[name].summary}`),
       'Use {"action":"help","topic":"get"} or substitute any listed action or common topic for detailed usage.',

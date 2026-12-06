@@ -77,6 +77,7 @@ test("registered V1 store prepares runtime before execution and get reuses the d
         abort: new AbortController().signal, metadata() {}, async ask() {} }
       const stored = JSON.parse(await hooks.tool["resource"]!.execute({ action: "store", scope: "self", content: "node graph python" }, context)) as { id: string }
       expect(calls).toBe(1)
+      expect(stored.id).toMatch(/^agent-resource:/u)
       expect(await hooks.tool["resource"]!.execute({ action: "get", id: stored.id }, context)).toBe("node graph python")
       expect(calls).toBe(1)
     } finally { await hooks.dispose() }

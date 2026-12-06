@@ -47,7 +47,7 @@ conversion, default write action or ignored extraneous argument is permitted.
 An omitted action SHALL select general Help only for an empty argument object.
 
 #### Scenario: Direct Resource retrieval
-- **WHEN** `resource` receives `{"action":"get","id":"example-000","section":2}`
+- **WHEN** `resource` receives `{"action":"get","id":"agent-resource:example-markdown-notes000","section":2}`
 - **THEN** it delegates to the existing get operation with those arguments
 - **AND** returns the same raw content as that operation
 

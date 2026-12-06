@@ -114,6 +114,7 @@ test("Resource V2 explicit Code Mode registers and executes eleven namespaced to
       )
       const resource = JSON.parse(stored.content ?? "null") as { readonly id: string; readonly version: number }
       expect(resource.version).toBe(1)
+      expect(resource.id).toMatch(/^agent-resource:/u)
       const result = await tools.get("resource_get")!.execute({ id: resource.id }, context)
       expect(result.content).toBe("# Resource\nContents\n")
     } finally {

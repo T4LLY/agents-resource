@@ -1,8 +1,9 @@
+import { parsePublicResourceID, RESOURCE_ID_DESCRIPTION, withPublicResourceID } from "../resource/public-id.js"
 import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 
-import { jsonResult, optionalInteger, requireString, runAbortable } from "./arguments.js"
+import { jsonResult, optionalInteger, runAbortable } from "./arguments.js"
 import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import {
@@ -32,26 +33,27 @@ export function createLikeResourceTool(
   return Object.freeze({
     description: "Find semantically similar accessible Markdown Resources.",
     args: Object.freeze({
-      id: Object.freeze({ type: "string" as const, minLength: 1 }),
+      id: Object.freeze({ type: "string" as const, minLength: 1, description: RESOURCE_ID_DESCRIPTION }),
       section: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 0 }),
       offset: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 0 }),
     }),
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       const section = optionalInteger(args, "section", 0)
+      const id = parsePublicResourceID(args["id"])
       const offset = optionalInteger(args, "offset", 0)
       const result = await runAbortable(context, () =>
         likeResource(
           resolveResourceToolDatabase(database, context),
           context.sessionID,
           {
-            id: requireString(args, "id"),
+            id,
             ...(section === undefined ? {} : { section }),
             ...(offset === undefined ? {} : { offset }),
           },
           dependencies,
         ),
       )
-      return jsonResult(result)
+      return jsonResult(result.map(withPublicResourceID))
     },
   })
 }

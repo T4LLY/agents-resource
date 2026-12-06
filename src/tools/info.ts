@@ -1,8 +1,9 @@
+import { parsePublicResourceID, RESOURCE_ID_DESCRIPTION, withPublicResourceID } from "../resource/public-id.js"
 import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 import type { SessionTopology } from "../auth/authorize.js"
-import { jsonResult, optionalInteger, requireString, throwIfAborted } from "./arguments.js"
+import { jsonResult, optionalInteger, throwIfAborted } from "./arguments.js"
 import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import type { ResourceMime } from "../resource/model.js"
@@ -53,20 +54,20 @@ export function createInfoResourceTool(
   return Object.freeze({
     description: "Inspect current or historical Resource metadata.",
     args: Object.freeze({
-      id: Object.freeze({ type: "string" as const, minLength: 1 }),
+      id: Object.freeze({ type: "string" as const, minLength: 1, description: RESOURCE_ID_DESCRIPTION }),
       version: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 1 }),
     }),
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       throwIfAborted(context)
-      return jsonResult(
-        await getResourceInfo(
-          resolveResourceToolDatabase(database, context),
-          context.sessionID,
-          requireString(args, "id"),
-          topology,
-          optionalInteger(args, "version", 1),
-        ),
+      const id = parsePublicResourceID(args["id"])
+      const result = await getResourceInfo(
+        resolveResourceToolDatabase(database, context),
+        context.sessionID,
+        id,
+        topology,
+        optionalInteger(args, "version", 1),
       )
+      return jsonResult(withPublicResourceID(result))
     },
   })
 }

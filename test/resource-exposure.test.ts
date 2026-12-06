@@ -140,7 +140,7 @@ test("invalid, extraneous and conditional arguments fail before any operation", 
     expect(() => direct.execute(args, context)).toThrow("INVALID_ARGUMENT:")
     expect(() => direct.execute(args, context)).toThrow('"action":"help"')
   }
-  expect(() => code["get"]!.execute({ id: "x", path: ".", section: 0 }, context)).toThrow("mutually exclusive")
+  expect(() => code["get"]!.execute({ id: "agent-resource:example-markdown-notes000", path: ".", section: 0 }, context)).toThrow("mutually exclusive")
   expect(() => code["info"]!.execute({ id: "x", extra: true }, context)).toThrow("Unknown or unrelated")
   expect(domainCalls()).toBe(0)
 })
@@ -150,7 +150,7 @@ test("empty content and optional like offset stay valid; abort and mode checks a
   const direct = createDirectResourceTool(registry)
   const code = createCodeResourceTools(registry)
   expect(await direct.execute({ action: "store", scope: "self", content: "" }, context)).toContain('"content":""')
-  expect(await direct.execute({ action: "like", id: "x" }, context)).toContain('"name":"like"')
+  expect(await direct.execute({ action: "like", id: "agent-resource:example-markdown-notes000" }, context)).toContain('"name":"like"')
   const controller = new AbortController()
   controller.abort(new Error("cancelled"))
   const aborted = { ...context, abort: controller.signal }
@@ -173,4 +173,25 @@ test("standard host options select mode without an independent configuration", (
   expect(() => readResourceExposureMode("v1", { codemode: true })).toThrow("requires OpenCode V2")
   expect(() => readResourceExposureMode("v2", null)).toThrow("object")
   expect(() => readResourceExposureMode("v2", { codemode: "false" })).toThrow("boolean")
+})
+
+
+test("all ID-bearing actions reject malformed and foreign identifiers before domain work", () => {
+  const { registry, domainCalls } = fixture()
+  const direct = createDirectResourceTool(registry)
+  const code = createCodeResourceTools(registry)
+  for (const action of RESOURCE_ACTIONS) {
+    const example = registry[action].examples.find((args) => Object.hasOwn(args, "id"))
+    if (example === undefined) continue
+    for (const id of ["graph-node-python000", "houbridge:graph-node-python000",
+      "agent-resource:", "agent-resource:/graph-node-python000", "agent-resource://graph-node-python000",
+      "agent-resource:graph-node-python000#fragment", "agent-resource:graph-node-python000?q=x",
+      "agent-resource:graph-node-python%30%30%30", "agent-resource:graph-node-python000 ",
+      "AGENT-RESOURCE:graph-node-python000", "agent-resource:graph-node-python000\n"]) {
+      const args = { ...example, id }
+      expect(() => direct.execute({ action, ...args }, context)).toThrow("agent-resource:")
+      expect(() => code[action]!.execute(args, context)).toThrow("agent-resource:")
+    }
+  }
+  expect(domainCalls()).toBe(0)
 })

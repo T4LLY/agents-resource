@@ -1,3 +1,4 @@
+import { parsePublicResourceID, RESOURCE_ID_DESCRIPTION } from "../resource/public-id.js"
 import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
@@ -51,17 +52,18 @@ export function createSearchResourceTool(
   return Object.freeze({
     description: "Search one authorized Resource using Markdown literal or JSON structural search.",
     args: Object.freeze({
-      id: Object.freeze({ type: "string" as const, minLength: 1 }),
+      id: Object.freeze({ type: "string" as const, minLength: 1, description: RESOURCE_ID_DESCRIPTION }),
       query: Object.freeze({ type: "string" as const, minLength: 1 }),
       version: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 1 }),
     }),
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       throwIfAborted(context)
+      const id = parsePublicResourceID(args["id"])
       return jsonResult(
         await searchResource(
           resolveResourceToolDatabase(database, context),
           context.sessionID,
-          requireString(args, "id"),
+          id,
           requireString(args, "query"),
           countTokens,
           topology,

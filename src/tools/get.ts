@@ -1,8 +1,9 @@
+import { parsePublicResourceID, RESOURCE_ID_DESCRIPTION } from "../resource/public-id.js"
 import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
 import type { SessionTopology } from "../auth/authorize.js"
-import { optionalInteger, optionalString, requireString, throwIfAborted } from "./arguments.js"
+import { optionalInteger, optionalString, throwIfAborted } from "./arguments.js"
 import { resolveResourceToolDatabase, type ResourceToolDatabase } from "./database.js"
 
 import { sliceUtf8ByteRange } from "../document/markdown.js"
@@ -71,13 +72,14 @@ export function createGetResourceTool(
   return Object.freeze({
     description: "Read current or historical Resource content, Markdown Section, or JSON path.",
     args: Object.freeze({
-      id: Object.freeze({ type: "string" as const, minLength: 1 }),
+      id: Object.freeze({ type: "string" as const, minLength: 1, description: RESOURCE_ID_DESCRIPTION }),
       version: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 1 }),
       section: Object.freeze({ type: "number" as const, optional: true, integer: true, minimum: 0 }),
       path: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
     }),
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
       throwIfAborted(context)
+      const id = parsePublicResourceID(args["id"])
       const version = optionalInteger(args, "version", 1)
       const section = optionalInteger(args, "section", 0)
       const path = optionalString(args, "path")
@@ -85,7 +87,7 @@ export function createGetResourceTool(
         resolveResourceToolDatabase(database, context),
         context.sessionID,
         {
-          id: requireString(args, "id"),
+          id,
           ...(version === undefined ? {} : { version }),
           ...(section === undefined ? {} : { section }),
           ...(path === undefined ? {} : { path }),

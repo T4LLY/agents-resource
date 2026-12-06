@@ -1,3 +1,4 @@
+import { withPublicResourceID } from "../resource/public-id.js"
 import { readFile } from "node:fs/promises"
 
 import type { Database } from "bun:sqlite"
@@ -202,7 +203,7 @@ export function createStoreResourceTool(
           invocationDependencies,
         ),
       )
-      return jsonResult(result)
+      return jsonResult(withPublicResourceID(result))
     },
   })
 }

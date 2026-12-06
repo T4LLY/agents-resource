@@ -1,3 +1,4 @@
+import { parsePublicResourceID, RESOURCE_ID_DESCRIPTION, withPublicResourceID } from "../resource/public-id.js"
 import type { Database } from "bun:sqlite"
 
 import type { ResourceToolDefinition, ResourceToolExecutionContext } from "../adapter/opencode.js"
@@ -39,12 +40,12 @@ export function createQueryResourceTool(
     description: "Rank Resources in one scope, or Sections of one Markdown Resource.",
     args: Object.freeze({
       query: Object.freeze({ type: "string" as const, minLength: 1 }),
-      id: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
+      id: Object.freeze({ type: "string" as const, optional: true, minLength: 1, description: RESOURCE_ID_DESCRIPTION }),
       scope: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
       child_id: Object.freeze({ type: "string" as const, optional: true, minLength: 1 }),
     }),
     async execute(args: Readonly<Record<string, unknown>>, context: ResourceToolExecutionContext) {
-      const id = optionalString(args, "id")
+      const id = args["id"] === undefined ? undefined : parsePublicResourceID(args["id"])
       const scope = optionalString(args, "scope")
       const childID = optionalString(args, "child_id")
       const query = requireString(args, "query")
@@ -82,7 +83,7 @@ export function createQueryResourceTool(
           dependencies,
         ),
       )
-      return jsonResult(result)
+      return jsonResult(result.map((hit) => "id" in hit ? withPublicResourceID(hit) : hit))
     },
   })
 }
