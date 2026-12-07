@@ -7,7 +7,7 @@ The package SHALL expose an OVA-generated default server plugin at the package r
 #### Scenario: OpenCode registers an uncached plugin
 - **WHEN** OpenCode loads the package without cached Potion artifacts
 - **THEN** the plugin exposes only the selected Resource Tool registration without downloading the model
-- **AND** workspace-local databases remain unopened until a Resource operation requires access; Direct Mode Help does not open them
+- **AND** workspace-local databases remain unopened until a Resource operation requires access; Help in either mode does not open them
 
 #### Scenario: Concurrent model-dependent invocations
 - **WHEN** concurrent Tools require the production model for the first time

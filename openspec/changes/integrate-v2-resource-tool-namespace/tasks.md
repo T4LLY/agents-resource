@@ -30,6 +30,7 @@ below replace it. Historical checks do not count as verification of the new mode
 
 - [x] Specify and implement six common Help topics, a pure renderer, detailed operation notes and multiple examples, separate from concise Code Mode descriptions.
 - [x] Add regression coverage for common topic discovery, validation, no-I/O Help and examples using real handlers and fixture data.
+- [x] Expose the shared progressive Help as a twelfth Code Mode method; render mode-specific examples and add registration, no-I/O and strict-validation regression coverage.
 - [ ] Execute the expanded Help regression tests and verify the documented examples on the supported runtime.
 
 - [ ] Run typecheck, Bun tests, strict OpenSpec validation and package probes.

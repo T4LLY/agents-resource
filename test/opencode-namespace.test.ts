@@ -10,7 +10,7 @@ import { PotionSemanticBaseGenerator } from "../src/resource/semantic-id/tags.js
 
 const names = [
   "store", "apply", "diff", "get", "info", "sections", "slice", "lines",
-  "search", "query", "like",
+  "search", "query", "like", "help",
 ]
 
 function plugin() {
@@ -63,7 +63,7 @@ test("Resource V1 defaults to one flat direct tool", async () => {
   }
 })
 
-test("Resource V2 explicit Code Mode registers and executes eleven namespaced tools", async () => {
+test("Resource V2 explicit Code Mode registers and executes twelve namespaced tools", async () => {
   const root = mkdtempSync(join(tmpdir(), "agent-resource-namespace-"))
   const instance = plugin()
   const tools = new Map<string, V2Tool>()
@@ -109,6 +109,7 @@ test("Resource V2 explicit Code Mode registers and executes eleven namespaced to
       expect(namespaceCalls).toBe(1)
       expect([...tools.keys()].sort()).toEqual(names.map((name) => `resource_${name}`).sort())
       const context = { sessionID: "A", messageID: "message-A", agent: "worker" }
+      expect((await tools.get("resource_help")!.execute({ topic: "scope" }, context)).content).toContain("TOPIC: scope")
       const stored = await tools.get("resource_store")!.execute(
         { scope: "self", content: "# Resource\nContents\n" }, context,
       )

@@ -119,6 +119,42 @@ test("package default registers one V2 Direct Tool and Help needs no Session or 
   }
 })
 
+test("V2 Code Help requires no Session, model or database initialization", async () => {
+  let modelLoads = 0
+  let sessionReads = 0
+  const instance = createResourceOpenCodePlugin(createProductionRuntime(async () => {
+    modelLoads++
+    throw new Error("Unexpected model initialization")
+  }))
+  type Tool = { name: string; options?: unknown; input: { safeParse(args: unknown): { success: boolean } }; execute(args: Record<string, unknown>, ctx: Record<string, unknown>): Promise<{ content: string }> }
+  const tools: Tool[] = []
+  const cleanup = await instance.setup({
+    options: { codemode: true },
+    session: { async get() { sessionReads++; throw new Error("Unexpected Session inspection") } },
+    tool: { transform(callback: (editor: { namespace(value: { name: string }): void; add(tool: Tool): void }) => void) {
+      callback({ namespace(value) { expect(value.name).toBe("resource") }, add(tool) { tools.push(tool) } })
+      return { dispose() {} }
+    } },
+  })
+  try {
+    expect(tools).toHaveLength(12)
+    const help = tools.find((tool) => tool.name === "help")!
+    expect(help.options).toEqual({ namespace: "resource", codemode: true })
+    expect(help.input.safeParse({}).success).toBe(true)
+    expect(help.input.safeParse({ topic: "scope" }).success).toBe(true)
+    expect(help.input.safeParse({ action: "help" }).success).toBe(false)
+    const ctx = { sessionID: "A", messageID: "m", agent: "worker" }
+    expect((await help.execute({}, ctx)).content).toContain("RESOURCE ACTIONS")
+    expect((await help.execute({ topic: "get" }, ctx)).content).toContain("resource.get(")
+    for (const topic of COMMON_HELP_TOPICS) expect((await help.execute({ topic }, ctx)).content).toContain(`TOPIC: ${topic}`)
+    await expect(help.execute({ topic: "unknown" }, ctx)).rejects.toThrow("Valid topics")
+    await expect(help.execute({ topic: "scope", id: "x" }, ctx)).rejects.toThrow()
+    await expect(help.execute({}, { ...ctx, signal: AbortSignal.abort(new Error("cancelled")) })).rejects.toThrow("cancelled")
+    expect(sessionReads).toBe(0)
+    expect(modelLoads).toBe(0)
+  } finally { await cleanup?.() }
+})
+
 test("invalid exposure options and V1 Code Mode fail before tool registration", async () => {
   await expect(plugin.server(host(), { codemode: true })).rejects.toThrow("requires OpenCode V2")
   await expect(plugin.server(host(), { codemode: "true" })).rejects.toThrow("boolean")

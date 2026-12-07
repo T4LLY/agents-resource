@@ -1,4 +1,9 @@
-/** Common concepts are shared across action Help, not published in the Code Mode catalog. */
+/** Common concepts are shared across both Help surfaces, not embedded in the catalog. */
+export type CommonHelpLine = string | {
+  readonly prefix: string
+  readonly action: "store" | "search" | "get"
+  readonly args: Readonly<Record<string, unknown>>
+}
 export const COMMON_HELP = {
   scope: {
     summary: "Private spaces, direct parent-child sharing and authorization.",
@@ -10,7 +15,7 @@ export const COMMON_HELP = {
       "For child, supply the direct child's Session ID as child_id. Obtain it from the host's Session or subagent management facilities, not from a Resource ID. Resource tools do not list child Sessions.",
       "Both endpoints can access shared Resources while that direct relationship remains valid. Siblings, indirect descendants and unrelated Sessions cannot access the space. Knowing an id does not grant access; invalid or unverifiable authorization is rejected.",
       "Use scope with store or scoped query. Other id-based operations resolve the stored space and enforce authorization automatically.",
-      'Example: {"action":"store","scope":"child","child_id":"child-session-id","content":"Shared notes"}',
+      { prefix: "Example: ", action: "store", args: { scope: "child", child_id: "child-session-id", content: "Shared notes" } },
     ],
   },
   coordinates: {
@@ -42,9 +47,9 @@ export const COMMON_HELP = {
       "Property names use JSON string escaping. Array indexes are non-negative safe integers (at most 9007199254740991) and must exist in the addressed array.",
       "Shorthand properties, wildcards, filters, pipes, array slices and general jq expressions are not supported. Missing keys or indexes and incompatible containers are errors.",
       "Use search to discover paths and copy the returned path directly into get. Specify the same version in both calls when consistency matters.",
-      'Example: {"action":"search","id":"agent-resource:example-json-data000","query":"SQLite","version":1}',
+      { prefix: "Example: ", action: "search", args: { id: "agent-resource:example-json-data000", query: "SQLite", version: 1 } },
       'Example returned path: .["items"][0]["name"]',
-      `Then: ${JSON.stringify({ action: "get", id: "agent-resource:example-json-data000", path: '.["items"][0]["name"]', version: 1 })}`,
+      { prefix: "Then: ", action: "get", args: { id: "agent-resource:example-json-data000", path: '.["items"][0]["name"]', version: 1 } },
     ],
   },
   versions: {
@@ -61,13 +66,14 @@ export const COMMON_HELP = {
     summary: "Invalid arguments, empty results, limits and pagination.",
     lines: [
       "Provide only arguments accepted by the selected action. Unknown fields, missing required arguments, invalid types and incompatible combinations are rejected.",
+      "Direct Mode exposes one resource Tool with an action argument; Code Mode exposes individual methods in the host resource namespace.",
       "Direct Mode input validation reports INVALID_ARGUMENT with a Help hint. Host-level validation, authorization and execution errors can use other formats; Code Mode does not promise the Direct Mode error wrapper.",
       "An empty search result ([]) is not an error. search returns at most 10 matches and has no pagination. like returns up to 10 ranked Resources per page; use offset 0, 10, 20, etc. query has no public pagination or fixed result-count limit.",
       "lines and slice return up to limit units of available source; advance offset by limit for another range of the same version. An empty string can indicate the end of the source.",
       "Failed or unchanged apply calls do not create a version. Do not retry an unauthorized call by attempting to bypass its scope.",
     ],
   },
-} as const
+} as const satisfies Record<string, { readonly summary: string; readonly lines: readonly CommonHelpLine[] }>
 
 export type CommonHelpTopic = keyof typeof COMMON_HELP
 export const COMMON_HELP_TOPICS = Object.freeze(Object.keys(COMMON_HELP) as CommonHelpTopic[])

@@ -11,7 +11,7 @@ same eleven domain operations and their existing semantics.
 
 - Direct Mode is the default on V1 and V2: one `resource` Tool, flat scalar
   arguments, explicit action dispatch, and progressive Help.
-- Code Mode is opt-in on V2: the eleven existing operations in the native
+- Code Mode is opt-in on V2: the eleven existing domain operations and `help` in the native
   `resource` namespace with `codemode: true`, using the host catalog.
 - A boolean `codemode` setting selects the exclusive mode at plugin setup.
   V1 rejects `true`; no silent fallback or compatibility aliases.

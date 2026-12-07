@@ -3,19 +3,18 @@ import {
   isResourceAction,
   RESOURCE_ACTIONS,
   validateResourceAction,
-  validateScalarArguments,
   type ResourceAction,
   type ResourceActionRegistry,
   type ResourceArguments,
 } from "./action-registry.js"
 
 import { RESOURCE_ID_DESCRIPTION } from "../resource/public-id.js"
-import { isHelpTopic, renderResourceHelp, HELP_TOPIC_NAMES } from "./help-renderer.js"
+import { HELP_ARGUMENTS, renderResourceHelp, validateHelpArguments } from "./help-renderer.js"
 
 const ACTION_NAMES = [...RESOURCE_ACTIONS, "help"].join(", ")
 const SELECTORS = Object.freeze({
   action: Object.freeze({ type: "string", optional: true, description: `Operation: ${ACTION_NAMES}. Omit only for general Help.` }),
-  topic: Object.freeze({ type: "string", optional: true, description: "For help only: operation or common topic name." }),
+  ...HELP_ARGUMENTS,
 } satisfies Record<string, ResourceToolArgument>)
 
 /** A deliberately broad flat schema; the selected operation owns actual constraints. */
@@ -44,10 +43,8 @@ export function prepareResourceCall(registry: ResourceActionRegistry, args: Reso
   try {
     if (Object.keys(args).length === 0) return { kind: "help", text: renderResourceHelp(registry) }
     if (action === "help") {
-      validateScalarArguments(SELECTORS, args)
-      const topic = args["topic"]
-      if (topic !== undefined && !isHelpTopic(topic)) throw new TypeError(`Unknown topic. Valid topics: ${HELP_TOPIC_NAMES.join(", ")}`)
-      return { kind: "help", text: renderResourceHelp(registry, topic) }
+      const { action: _action, ...helpArgs } = args
+      return { kind: "help", text: renderResourceHelp(registry, validateHelpArguments(helpArgs)) }
     }
     if (!isResourceAction(action)) throw new TypeError(`Unknown or missing action. Valid actions: ${ACTION_NAMES}`)
     const { action: _action, ...operationArgs } = args
@@ -79,7 +76,7 @@ export function createDirectResourceTool(registry: ResourceActionRegistry): Reso
 }
 
 export function createCodeResourceTools(registry: ResourceActionRegistry): ResourceToolRegistration {
-  return Object.freeze(Object.fromEntries(RESOURCE_ACTIONS.map((action) => {
+  const operations = Object.fromEntries(RESOURCE_ACTIONS.map((action) => {
     const entry = registry[action]
     function prepare(args: ResourceArguments): PreparedToolExecution & { kind: "execute" } {
       validateResourceAction(entry, args)
@@ -88,14 +85,32 @@ export function createCodeResourceTools(registry: ResourceActionRegistry): Resou
     return [action, Object.freeze({
       ...entry.tool,
       strictArguments: true,
-      description: [entry.tool.description, ...(entry.rules ?? []).map((rule) => rule.description), ...(entry.catalogNotes ?? []), `Returns: ${entry.returns}`].join("\n"),
+      description: [entry.tool.description, ...(entry.rules ?? []).map((rule) => rule.description), ...(entry.catalogNotes ?? []), `Returns: ${entry.returns}`, `See resource.help with topic="${action}" for examples, or common topics: ${entry.relatedTopics.join(", ")}.`].join("\n"),
       prepare,
       execute(args, context) {
         context.abort?.throwIfAborted()
         return prepare(args).execute(context)
       },
     } satisfies ResourceToolDefinition)]
-  })))
+  }))
+  function prepareHelp(args: ResourceArguments): PreparedToolExecution & { kind: "result" } {
+    try {
+      return { kind: "result", text: renderResourceHelp(registry, validateHelpArguments(args), "code") }
+    } catch (error) {
+      throw new TypeError(`${error instanceof Error ? error.message : String(error)}\nSee resource.help({})`, { cause: error })
+    }
+  }
+  const help = Object.freeze({
+    strictArguments: true,
+    description: "Show Resource operation documentation, common concepts and examples. Omit topic for general Help; no Resource I/O.",
+    args: HELP_ARGUMENTS,
+    prepare: prepareHelp,
+    execute(args, context) {
+      context.abort?.throwIfAborted()
+      return prepareHelp(args).text
+    },
+  } satisfies ResourceToolDefinition)
+  return Object.freeze({ ...operations, help })
 }
 
 export function selectResourceExposureMode(generation: "v1" | "v2", codemode: unknown): "direct" | "code" {

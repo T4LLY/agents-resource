@@ -18,9 +18,9 @@ behavior unless they explicitly select new registration options.
 
 #### Scenario: Explicit V2 Code Mode
 - **WHEN** V2 sets up the plugin with `codemode: true`
-- **THEN** the native `resource` namespace contains `store`, `apply`, `diff`, `get`, `info`, `sections`, `slice`, `lines`, `search`, `query`, and `like`, with Code Mode enabled
+- **THEN** the native `resource` namespace contains `store`, `apply`, `diff`, `get`, `info`, `sections`, `slice`, `lines`, `search`, `query`, `like`, and `help`, with Code Mode enabled
 - **AND** those methods are discoverable through the host Code Mode catalog rather than the direct model Tool list
-- **AND** no direct `resource` Tool or separate Resource Help method is registered
+- **AND** no direct `resource` Tool or unnamespaced Help Tool is registered
 
 #### Scenario: Unsupported or invalid mode
 - **WHEN** a configuration value is not boolean, V1 requests Code Mode, or the required host registration capability cannot be provided
@@ -57,7 +57,7 @@ An omitted action SHALL select general Help only for an empty argument object.
 - **AND** it performs no Resource mutation
 - **AND** purely input-dependent validation occurs before workspace startup, model loading or operation execution
 
-### Requirement: Provide progressive Direct Mode Help without Resource I/O
+### Requirement: Provide progressive Help without Resource I/O
 
 The direct Tool description SHALL briefly explain the Resource purpose and how
 to discover actions using Help. `resource({})` and `resource({"action":"help"})`
@@ -66,15 +66,21 @@ short description, plus the common topic names and short summaries. `resource({"
 valid action topic, SHALL return plain-text detailed Help for that action,
 including required and optional arguments, conditional rules, return format
 and multiple illustrative examples plus references to relevant common topics.
-Direct Mode SHALL provide the common topics `scope`, `coordinates`, `retrieval`,
+Both modes SHALL provide the common topics `scope`, `coordinates`, `retrieval`,
 `json_path`, `versions`, and `errors` for shared concepts. The `help` topic SHALL
 list all valid action and common topic names. Unknown topics SHALL return an
 error with the valid topic list. Help SHALL be English plain text.
-Only `action` and `topic` are permitted in an explicit Help request. Omission
-of `action` with other fields SHALL be rejected. Help SHALL NOT inspect a
-Session, resolve workspace state, open SQLite, reclaim roots, initialize the
-model, read Resource content, or invoke any domain operation. Argument errors
-SHALL include a concise Help reference rather than the full manual.
+Only `action` and `topic` are permitted in an explicit Direct Mode Help request.
+Omission of `action` with other fields SHALL be rejected. In Code Mode the
+namespaced `resource.help` method SHALL accept only an optional string `topic`;
+`{}` SHALL select general Help. Both modes SHALL share topic validation and
+rendering. Code Mode examples and Help references SHALL use catalog method
+names with operation-specific argument objects, not Direct Mode action selectors.
+Help SHALL NOT inspect a Session, resolve workspace state, open SQLite, reclaim
+roots, initialize the model, read Resource content, or invoke any domain
+operation. Direct Mode argument errors and Code Mode Help validation errors
+SHALL include a concise Help reference rather than the full manual. Code Mode
+retains native error transport; invalid Help topics SHALL list the valid topics.
 
 #### Scenario: Discover operations without an initialized workspace
 - **WHEN** a caller requests general or detailed Help before any Resource access
@@ -86,6 +92,12 @@ SHALL include a concise Help reference rather than the full manual.
 - **THEN** it receives the relevant explanation without Resource I/O
 - **AND** operation Help references applicable common topics without duplicating the full manual
 
+#### Scenario: Discover Help in Code Mode
+- **WHEN** the caller invokes `resource.help` with `{}` or a valid `topic` through the host catalog
+- **THEN** it receives the same general, action or common-topic information as Direct Mode, with Code Mode call examples
+- **AND** Help requires no Session inspection, database initialization, cleanup, model loading or domain handler execution
+- **AND** every domain method has a concise reference to its Help topic and relevant common topics
+
 #### Scenario: Invalid Help request
 - **WHEN** the topic is unknown or unrelated fields accompany a Help request
 - **THEN** the caller receives an argument error and guidance without Resource I/O
@@ -93,7 +105,7 @@ SHALL include a concise Help reference rather than the full manual.
 ### Requirement: Share operation definitions and preserve Resource semantics
 
 Both modes SHALL derive operation argument metadata, descriptions, conditional
-validation and handler delegation from one action registry. Direct Mode Help
+validation and handler delegation from one action registry. Help in both modes
 SHALL use the same definitions, including operation return formats and examples;
 its metadata SHALL NOT be an independently maintained copy of the schema.
 Every operation Help example SHALL pass the shared input validator. Detailed
@@ -108,7 +120,7 @@ inside the Code Mode host result boundary, and SHALL NOT introduce an implicit
 batch operation, alter ranking, or change the Resource persistence format.
 Both modes SHALL retain current Session/edge authorization, cancellation and
 setup-scoped cleanup. Direct Mode exposes one host permission target rather
-than eleven action-specific targets; this limitation SHALL be documented.
+than twelve Code Mode method targets (eleven domain methods and Help); this limitation SHALL be documented.
 No new Resource permission system or implied authorization bypass is introduced.
 
 #### Scenario: Equivalent operations through either exposure

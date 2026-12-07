@@ -19,7 +19,7 @@ after upgrading OVA to 0.5.6; subsequent installations may use
 }
 ```
 
-For a published npm package, use `agents-resource@0.1.22` only after that version
+For a published npm package, use `agents-resource@0.1.23` only after that version
 has actually been published. A locally active plugin is not evidence of an
 npm publication. Local source changes can require a host reload; do not restart
 a shared service with active sessions solely for this check.
@@ -27,12 +27,15 @@ a shared service with active sessions solely for this check.
 V1 uses the legacy `plugin` config key; use the installed package target or the
 V1 loader's supported file entrypoint. V1 and V2 default to one flat `resource` Tool. `resource({})` or
 `{"action":"help","topic":"get"}` returns documentation without Session or
-workspace I/O. General Help lists the eleven operations and common topics
+workspace I/O. General Help lists the eleven domain operations, Help and common topics
 `scope`, `coordinates`, `retrieval`, `json_path`, `versions`, and `errors`.
 For example, `{"action":"help","topic":"scope"}` explains the private and
 shared spaces. Operation Help contains multiple examples and links (Help calls)
 to relevant topics. The Code Mode catalog retains concise operation descriptions;
-it does not register a separate Help method. To request V2 native Code Mode, replace the existing entry
+`resource.help` provides the same detailed Help on demand. Call it with `{}`
+for general Help or `{"topic":"scope"}` for a common topic, using the host's
+catalog invocation syntax. Code Mode examples use catalog method names and
+omit the Direct Mode `action` selector. To request V2 native Code Mode, replace the existing entry
 (rather than add a second entry):
 
 ```json
@@ -107,8 +110,9 @@ server logs when diagnosing setup errors.
 
 Run a fresh test session in a disposable workspace on the actual V2 host;
 confirm a single directly visible `resource` and its flat schema, then reload
-with Code Mode enabled and confirm eleven methods in the native catalog and no
-direct Resource Tool. Confirm rejected unknown fields at the host boundary. Run store with a short Markdown body, get the returned ID,
+with Code Mode enabled and confirm twelve methods (eleven domain methods and Help) in the native catalog and no
+direct Resource Tool. Invoke `resource.help` before any Resource access with an empty
+argument object and with common/action topics; confirm no workspace/model I/O. Confirm rejected unknown fields at the host boundary. Run store with a short Markdown body, get the returned ID,
 query and like it, then exercise apply/diff and an invalid input. Confirm
 that the pinned Potion model is loaded on first model-dependent use and
 that closing the host releases the database. Repeat the corresponding

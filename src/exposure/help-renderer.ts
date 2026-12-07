@@ -1,6 +1,6 @@
 import type { ResourceToolArgument } from "../adapter/opencode.js"
-import { isResourceAction, RESOURCE_ACTIONS, type ResourceAction, type ResourceActionRegistry } from "./action-registry.js"
-import { COMMON_HELP, COMMON_HELP_TOPICS, isCommonHelpTopic, type CommonHelpTopic } from "./help-topics.js"
+import { isResourceAction, RESOURCE_ACTIONS, validateScalarArguments, type ResourceAction, type ResourceActionRegistry, type ResourceArguments } from "./action-registry.js"
+import { COMMON_HELP, COMMON_HELP_TOPICS, isCommonHelpTopic, type CommonHelpTopic, type CommonHelpLine } from "./help-topics.js"
 
 export type HelpTopic = ResourceAction | CommonHelpTopic | "help"
 export const HELP_TOPIC_NAMES = Object.freeze([...RESOURCE_ACTIONS, "help" as const, ...COMMON_HELP_TOPICS])
@@ -8,6 +8,31 @@ export const HELP_TOPIC_NAMES = Object.freeze([...RESOURCE_ACTIONS, "help" as co
 export function isHelpTopic(value: unknown): value is HelpTopic {
   return value === "help" || isResourceAction(value) || isCommonHelpTopic(value)
 }
+
+export type HelpMode = "direct" | "code"
+export const HELP_ARGUMENTS = Object.freeze({
+  topic: Object.freeze({ type: "string", optional: true, description: "Help only: operation or common topic name; omit for general Help." }),
+} satisfies Record<string, ResourceToolArgument>)
+
+export function validateHelpArguments(args: ResourceArguments): HelpTopic | undefined {
+  validateScalarArguments(HELP_ARGUMENTS, args)
+  const topic = args["topic"]
+  if (topic !== undefined && !isHelpTopic(topic)) {
+    throw new TypeError(`Unknown topic. Valid topics: ${HELP_TOPIC_NAMES.join(", ")}`)
+  }
+  return topic
+}
+
+function formatCall(mode: HelpMode, action: ResourceAction | "help", args: ResourceArguments): string {
+  return mode === "direct" ? JSON.stringify({ action, ...args }) : `resource.${action}(${JSON.stringify(args)})`
+}
+
+function formatCommonLine(mode: HelpMode, line: CommonHelpLine): string {
+  return typeof line === "string" ? line : line.prefix + formatCall(mode, line.action, line.args)
+}
+
+const EXAMPLE_NOTE = "Examples use illustrative Resource and Session IDs; substitute IDs and versions from your own accessible Resources."
+const CODE_NOTE = "Method names in examples are catalog names; use the host's Code Mode invocation syntax."
 
 function describeField(field: ResourceToolArgument): string {
   const details: string[] = []
@@ -22,7 +47,9 @@ function describeField(field: ResourceToolArgument): string {
   return `${field.type}, ${field.optional === true ? "optional" : "required"}${details.length === 0 ? "" : `; ${details.join(", ")}`}${field.description === undefined ? "" : ` — ${field.description}`}`
 }
 
-export function renderResourceHelp(registry: ResourceActionRegistry, topic?: HelpTopic): string {
+export function renderResourceHelp(registry: ResourceActionRegistry, topic?: HelpTopic, mode: HelpMode = "direct"): string {
+  const call = (action: ResourceAction | "help", args: ResourceArguments) => formatCall(mode, action, args)
+  const exampleNotes = mode === "code" ? [EXAMPLE_NOTE, CODE_NOTE] : [EXAMPLE_NOTE]
   if (topic === undefined) {
     return [
       "RESOURCE ACTIONS",
@@ -31,14 +58,15 @@ export function renderResourceHelp(registry: ResourceActionRegistry, topic?: Hel
       "Resource IDs begin with agent-resource:; copy the complete returned id.",
       "COMMON TOPICS",
       ...COMMON_HELP_TOPICS.map((name) => `${name}: ${COMMON_HELP[name].summary}`),
-      'Use {"action":"help","topic":"get"} or substitute any listed action or common topic for detailed usage.',
+      `Use ${call("help", { topic: "get" })} or substitute any listed action or common topic for detailed usage.`,
+      ...exampleNotes,
     ].join("\n")
   }
   if (topic === "help") {
-    return ["ACTION: help", "Show documentation without Resource I/O.", "ARGUMENTS", `  topic: string, optional; one of: ${HELP_TOPIC_NAMES.join(", ")}`, "RETURNS", "  Plain text.", "EXAMPLES", '  {"action":"help","topic":"get"}', '  {"action":"help","topic":"scope"}'].join("\n")
+    return ["ACTION: help", "Show documentation without Resource I/O.", "ARGUMENTS", `  topic: string, optional; one of: ${HELP_TOPIC_NAMES.join(", ")}`, "RETURNS", "  Plain text.", "EXAMPLES", `  ${call("help", { topic: "get" })}`, `  ${call("help", { topic: "scope" })}`, ...exampleNotes].join("\n")
   }
   if (isCommonHelpTopic(topic)) {
-    return [`TOPIC: ${topic}`, COMMON_HELP[topic].summary, ...COMMON_HELP[topic].lines].join("\n")
+    return [`TOPIC: ${topic}`, COMMON_HELP[topic].summary, ...COMMON_HELP[topic].lines.map((line) => formatCommonLine(mode, line)), ...exampleNotes].join("\n")
   }
   const entry = registry[topic]
   return [
@@ -47,8 +75,8 @@ export function renderResourceHelp(registry: ResourceActionRegistry, topic?: Hel
     "RULES", ...[...(entry.rules ?? []).map((rule) => rule.description), ...(entry.catalogNotes ?? [])].map((note) => `  ${note}`),
     "NOTES", ...entry.notes.map((note) => `  ${note}`),
     "RETURNS", `  ${entry.returns}`,
-    "EXAMPLES", ...entry.examples.map((example) => `  ${JSON.stringify({ action: topic, ...example })}`),
-    "RELATED TOPICS", ...entry.relatedTopics.map((name) => `  ${JSON.stringify({ action: "help", topic: name })}`),
-    "Examples use illustrative Resource and Session IDs; substitute IDs and versions from your own accessible Resources.",
+    "EXAMPLES", ...entry.examples.map((example) => `  ${call(topic, example)}`),
+    "RELATED TOPICS", ...entry.relatedTopics.map((name) => `  ${call("help", { topic: name })}`),
+    ...exampleNotes,
   ].join("\n")
 }

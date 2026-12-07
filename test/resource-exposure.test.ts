@@ -85,16 +85,60 @@ test("help is generated from the registry without invoking any operation", async
   expect(domainCalls()).toBe(0)
 })
 
+test("Code Help uses the same registry and common concepts with method-specific examples and no I/O", async () => {
+  const { registry, domainCalls } = fixture()
+  const help = createCodeResourceTools(registry)["help"]!
+  expect(help.strictArguments).toBe(true)
+  expect(Object.keys(help.args)).toEqual(["topic"])
+  const general = await help.execute({}, context)
+  expect(general).toContain('resource.help({"topic":"get"})')
+  expect(general).toContain("substitute IDs and versions")
+  expect(help.prepare!({})).toEqual({ kind: "result", text: general })
+  for (const action of RESOURCE_ACTIONS) {
+    const entry = registry[action]
+    const detail = await help.execute({ topic: action }, context)
+    expect(general).toContain(action)
+    expect(detail).toContain(`ACTION: ${action}`)
+    for (const key of Object.keys(entry.tool.args)) expect(detail).toContain(`${key}:`)
+    expect(detail).toContain(entry.returns)
+    for (const note of entry.notes) expect(detail).toContain(note)
+    for (const example of entry.examples) expect(detail).toContain(`resource.${action}(${JSON.stringify(example)})`)
+    for (const topic of entry.relatedTopics) expect(detail).toContain(`resource.help(${JSON.stringify({ topic })})`)
+    expect(detail).not.toContain('"action":')
+  }
+  const topicList = await help.execute({ topic: "help" }, context)
+  for (const topic of COMMON_HELP_TOPICS) {
+    expect(general).toContain(`${topic}:`)
+    expect(topicList).toContain(topic)
+    const detail = await help.execute({ topic }, context)
+    expect(detail).toContain(`TOPIC: ${topic}`)
+    expect(detail).not.toContain('"action":')
+    expect(help.prepare!({ topic })).toEqual({ kind: "result", text: detail })
+  }
+  expect(await help.execute({ topic: "scope" }, context)).toContain('resource.store({"scope":"child"')
+  const json = await help.execute({ topic: "json_path" }, context)
+  expect(json).toContain('resource.search({"id":')
+  expect(json).toContain('resource.get({"id":')
+  expect(await help.execute({ topic: "errors" }, context)).toContain("Direct Mode exposes one resource Tool")
+  for (const args of [{ topic: "unknown" }, { topic: "constructor" }, { topic: "__proto__" }, { topic: null }, { topic: undefined }, { topic: 1 }, { action: "help" }, { topic: "scope", id: "x" }]) {
+    expect(() => help.prepare!(args)).toThrow("See resource.help({})")
+    expect(() => help.execute(args, context)).toThrow("See resource.help({})")
+  }
+  expect(() => help.execute({ topic: "unknown" }, context)).toThrow(COMMON_HELP_TOPICS.join(", "))
+  expect(() => help.execute({}, { ...context, abort: AbortSignal.abort(new Error("cancelled")) })).toThrow("cancelled")
+  expect(domainCalls()).toBe(0)
+})
+
 test("all eleven Direct and Code definitions dispatch equivalent arguments and results", async () => {
   const { registry, domainCalls } = fixture()
   const direct = createDirectResourceTool(registry)
   const code = createCodeResourceTools(registry)
-  expect(Object.keys(code)).toEqual([...RESOURCE_ACTIONS])
+  expect(Object.keys(code)).toEqual([...RESOURCE_ACTIONS, "help"])
   let examples = 0
   for (const action of RESOURCE_ACTIONS) {
     const entry = registry[action]
     expect(code[action]!.args).toBe(entry.tool.args)
-    expect(code[action]!.description).toBe([entry.tool.description, ...(entry.rules ?? []).map((rule) => rule.description), ...(entry.catalogNotes ?? []), `Returns: ${entry.returns}`].join("\n"))
+    expect(code[action]!.description).toBe([entry.tool.description, ...(entry.rules ?? []).map((rule) => rule.description), ...(entry.catalogNotes ?? []), `Returns: ${entry.returns}`, `See resource.help with topic="${action}" for examples, or common topics: ${entry.relatedTopics.join(", ")}.`].join("\n"))
     expect(code[action]!.description).not.toContain("RELATED TOPICS")
     for (const note of entry.notes) expect(code[action]!.description).not.toContain(note)
     for (const example of entry.examples) {

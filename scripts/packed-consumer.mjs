@@ -11,7 +11,7 @@ try {
   const { default: server } = await import("agents-resource/server")
   assert.equal(plugin, server)
   assert.equal(plugin.id, "agents-resource")
-  const names = ["store", "apply", "diff", "get", "info", "sections", "slice", "lines", "search", "query", "like"]
+  const names = ["store", "apply", "diff", "get", "info", "sections", "slice", "lines", "search", "query", "like", "help"]
   const v1 = await plugin.server({ client: { session: { async get() { throw new Error("Unexpected Session inspection") } } } })
   try {
     assert.deepEqual(Object.keys(v1.tool), ["resource"])
@@ -35,7 +35,11 @@ try {
         assert.deepEqual(tool.options, codemode ? { namespace: "resource", codemode: true } : { codemode: false })
         assert.equal(tool.input.safeParse({ unexpected: true }).success, false)
       }
-      if (!codemode) assert.match((await registered[0].execute({}, { sessionID: "A" })).content, /RESOURCE ACTIONS/u)
+      const help = codemode ? registered.find((tool) => tool.name === "help") : registered[0]
+      assert.match((await help.execute({}, { sessionID: "A" })).content, /RESOURCE ACTIONS/u)
+      const args = codemode ? { topic: "scope" } : { action: "help", topic: "scope" }
+      assert.match((await help.execute(args, { sessionID: "A" })).content, /TOPIC: scope/u)
+      if (codemode) assert.equal(help.input.safeParse({ action: "help" }).success, false)
     } finally { await cleanup?.() }
   }
   assert.equal(fetches, 0)

@@ -22,7 +22,7 @@ integration points, not the Resource persistence or retrieval modules.
   normalization and before workspace/model initialization. Do not weaken
   authorization, abort forwarding, lifecycle admission or write atomicity for
   real operations. Shared lifecycle handling must still reject stale work.
-- Code Mode publishes the same eleven operation definitions with the native
+- Code Mode publishes the same eleven domain operation definitions plus Help with the native
   namespace and explicit Code Mode registration. Do not emulate the host's
   catalog or execute engine inside Resource. The host owns discovery and
   result transport. Preserve the existing Resource result strings.
@@ -37,7 +37,13 @@ workflows, not a duplicate argument schema. Validate every action example at
 registry construction without calling a handler; exercise examples against
 real handlers with fixture Resource/Session IDs and files in regression tests.
 The initial schema and Code Mode catalog must not contain the expanded manual.
-Code Mode continues to have exactly eleven operations and no Help method.
+Code Mode exposes exactly twelve methods, including `resource.help`, using
+an optional `topic` argument without an `action` field. Both surfaces share
+validation, action metadata and common Help definitions. Render example call
+syntax for the selected mode; use catalog method names in Code Mode rather
+than assuming a host-specific JavaScript binding. The Help prepare path returns
+text before context normalization. Catalog descriptions refer concisely to
+operation and common Help topics without embedding their full contents.
 
 ## Compatibility evidence and open implementation gates
 
