@@ -132,3 +132,25 @@ No new Resource permission system or implied authorization bypass is introduced.
 - **WHEN** either setup is disposed while Resource work is active
 - **THEN** admitted operations and database cleanup follow the existing lifecycle contract
 - **AND** stale registrations cannot start new Resource work
+
+### Requirement: Preserve V2 Code Mode result strings through native registration
+
+V2 Tool registration SHALL use the original host Context obtained through
+OVA Native Context and the official V2 SDK contract. It SHALL NOT register
+the same tools through OVA custom-tool registration. V1 Tool registration
+and existing OVA Session inspection and setup/lifecycle SHALL remain in use.
+The V2 Direct Mode content-only result contract SHALL remain unchanged.
+Every V2 Code Mode method SHALL declare a string output schema and supply
+its exact Resource result string as both machine output and model content,
+including empty strings, whitespace, Unicode and serialized JSON. No implicit
+JSON parsing or structured-object conversion SHALL be introduced.
+
+#### Scenario: Empty retrieval through Code Mode
+- **WHEN** an authorized Code Mode caller reads beyond the end with `lines` or `slice`
+- **THEN** the native executor returns an empty string in its declared output and content
+- **AND** the real host Code Mode variable receives an empty string rather than null
+
+#### Scenario: Native registration failure or disposal
+- **WHEN** native registration fails after shared setup, or the plugin is disposed
+- **THEN** Resource cleanup is attempted once and available registration handles are disposed
+- **AND** captured executors cannot admit new Resource work after disposal

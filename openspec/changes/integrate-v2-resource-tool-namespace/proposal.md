@@ -27,3 +27,7 @@ Phase 2B uses the explicit exposure and strict input API in OVA 0.5.6.
 The manifest pins that release; refresh the lockfile from the actual registry.
 The registration implementation is in place, but actual model-visible
 exclusivity and host validation remain acceptance gates (see design.md).
+
+Native integration migration: OVA 0.5.7 Native Context permits V2 registration
+with the official SDK, preserving the existing strings via an explicit Code Mode
+output schema. V1 registration and Session/lifecycle bindings remain unchanged.

@@ -2,7 +2,7 @@
 
 ### Requirement: Provide a production OpenCode server plugin entrypoint
 
-The package SHALL expose an OVA-generated default server plugin at the package root and `./server` with the Resource Tool surface selected by the configurable exposure contract. Package import and registration SHALL NOT download model data or open a workspace database. Model-dependent Tools SHALL initialize the production model on demand. Concurrent initialization in one process SHALL share a pending load, and failed initialization SHALL permit a subsequent attempt. Model-independent retrieval SHALL remain available without model initialization.
+The package SHALL expose a dual-generation default server plugin using OVA for shared setup and Session inspection and native V2 Tool registration at the package root and `./server` with the Resource Tool surface selected by the configurable exposure contract. Package import and registration SHALL NOT download model data or open a workspace database. Model-dependent Tools SHALL initialize the production model on demand. Concurrent initialization in one process SHALL share a pending load, and failed initialization SHALL permit a subsequent attempt. Model-independent retrieval SHALL remain available without model initialization.
 
 #### Scenario: OpenCode registers an uncached plugin
 - **WHEN** OpenCode loads the package without cached Potion artifacts

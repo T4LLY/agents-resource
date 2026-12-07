@@ -1,3 +1,5 @@
+import type { Plugin } from "@opencode/plugin"
+import { registerNativeV2Tools } from "./opencode-v2-tools.js"
 import {
   CAPABILITIES,
   createOpenCodeServerPlugin,
@@ -94,7 +96,7 @@ export function createOpenCodeResourcePlugin(
   if (options.selectExposure !== undefined && options.v2ToolNamespace !== undefined) {
     throw new Error("Cannot combine legacy namespace and explicit Resource exposure")
   }
-  const create = (generation: "v1" | "v2") => createOpenCodeServerPlugin({
+  const v1 = createOpenCodeServerPlugin({
     id: options.id,
     ...(options.v2ToolNamespace === undefined ? {} : { v2ToolNamespace: options.v2ToolNamespace }),
     requiredCapabilities: [
@@ -106,29 +108,72 @@ export function createOpenCodeResourcePlugin(
       if (sessionInspection === undefined) {
         throw new Error("OpenCode Session inspection capability is unavailable")
       }
-
-      const exposure = options.selectExposure?.(generation, hostOptions)
+      const exposure = options.selectExposure?.("v1", hostOptions)
       const host = Object.freeze({ topology: createResourceSessionTopology(sessionInspection) })
-      const cleanup = options.cleanup
-      const bindings = {
+      return {
         ...(exposure === undefined ? {} : { customToolExposure: exposure }),
-        customToolRegistration: createOpenCodeToolRegistration(
-          options.createTools(host, exposure),
-          sessionInspection,
-        ),
+        customToolRegistration: createOpenCodeToolRegistration(options.createTools(host, exposure), sessionInspection),
+        ...(options.cleanup === undefined ? {} : { lifecycleCleanup: () => options.cleanup!(host) }),
       }
-      if (cleanup !== undefined) {
-        return {
-          ...bindings,
-          lifecycleCleanup: () => cleanup(host),
-        }
-      }
-      return bindings
     },
   })
-  const v1 = create("v1")
-  const v2 = create("v2")
-  return { id: options.id, server: v1.server, setup: v2.setup }
+  return {
+    id: options.id,
+    server: v1.server,
+    async setup(context) {
+      // Each activation owns its own registration and cleanup. Do not register
+      // native tools in the OVA factory before its setup has succeeded.
+      let register: (() => ReturnType<typeof registerNativeV2Tools>) | undefined
+      let closeResource: (() => Promise<void>) | undefined
+      let closeOVA: (() => void | Promise<void>) | void
+      let closeTools: (() => Promise<void>) | undefined
+      let disposal: Promise<void> | undefined
+      let disposed = false
+      function dispose(): Promise<void> {
+        disposed = true
+        return disposal ??= (async () => {
+          const failures: unknown[] = []
+          for (const close of [closeTools, closeOVA, closeResource]) {
+            try { await close?.() } catch (error) { failures.push(error) }
+          }
+          if (failures.length) throw new AggregateError(failures, "Resource V2 cleanup failed")
+        })()
+      }
+      const v2 = createOpenCodeServerPlugin<unknown, Plugin.Context>({
+        id: options.id,
+        nativeContext: true,
+        requiredCapabilities: [CAPABILITIES.sessionInspection, CAPABILITIES.serverLifecycle],
+        createBindings({ native, sessionInspection, options: hostOptions }) {
+          if (native.generation !== "v2" || sessionInspection === undefined) {
+            throw new Error("OpenCode V2 Session inspection capability is unavailable")
+          }
+          const exposure = options.selectExposure?.("v2", hostOptions)
+          const host = Object.freeze({ topology: createResourceSessionTopology(sessionInspection) })
+          let resourceDisposal: Promise<void> | undefined
+          closeResource = () => resourceDisposal ??= Promise.resolve().then(() => options.cleanup?.(host))
+          const tools = options.createTools(host, exposure)
+          const registrationExposure = exposure ?? (options.v2ToolNamespace === undefined
+            ? undefined : { namespace: options.v2ToolNamespace, codemode: false })
+          register = () => registerNativeV2Tools(native.context, tools, registrationExposure,
+            (definition, args, ctx) => executeResourceTool(definition, args, ctx, sessionInspection, () => {
+              if (disposed) throw new Error("Resource plugin setup is disposed")
+            }))
+          return { lifecycleCleanup: closeResource }
+        },
+      })
+      try {
+        closeOVA = await v2.setup(context)
+        if (register === undefined) throw new Error("Resource V2 bindings were not initialized")
+        closeTools = await register()
+        return dispose
+      } catch (error) {
+        try { await dispose() } catch (cleanupError) {
+          throw new AggregateError([error, cleanupError], "Resource V2 setup rollback failed")
+        }
+        throw error
+      }
+    },
+  }
 }
 
 function createResourceSessionTopology(
@@ -178,14 +223,7 @@ function createOpenCodeToolRegistration(
             args: Readonly<Record<string, unknown>>,
             context: OpenCodeToolExecutionContext,
           ) {
-            context.abort?.throwIfAborted()
-            const prepared = definition.prepare?.(args)
-            if (prepared?.kind === "result") return prepared.text
-            const normalized = await normalizeToolContext(context, inspection)
-            context.abort?.throwIfAborted()
-            return prepared === undefined
-              ? definition.execute(args, normalized)
-              : prepared.execute(normalized)
+            return executeResourceTool(definition, args, context, inspection)
           },
         },
       ]),
@@ -193,8 +231,25 @@ function createOpenCodeToolRegistration(
   )
 }
 
+async function executeResourceTool(
+  definition: ResourceToolDefinition,
+  args: Readonly<Record<string, unknown>>,
+  context: ResourceToolExecutionContext,
+  inspection: OpenCodeSessionInspector,
+  assertActive: () => void = () => {},
+): Promise<string> {
+  assertActive()
+  context.abort?.throwIfAborted()
+  const prepared = definition.prepare?.(args)
+  if (prepared?.kind === "result") return prepared.text
+  const normalized = await normalizeToolContext(context, inspection)
+  assertActive()
+  context.abort?.throwIfAborted()
+  return prepared === undefined ? definition.execute(args, normalized) : prepared.execute(normalized)
+}
+
 async function normalizeToolContext(
-  context: OpenCodeToolExecutionContext,
+  context: ResourceToolExecutionContext,
   inspection: OpenCodeSessionInspector,
 ): Promise<ResourceToolExecutionContext> {
   let directory = context.directory

@@ -47,39 +47,31 @@ operation and common Help topics without embedding their full contents.
 
 ## Compatibility evidence and open implementation gates
 
-The OpenCode server plugin documentation describes native namespace registration,
-`options.codemode`, and V2 plugin options passed through `ctx.options` at setup.
-The pinned V2.4.4 Code Mode catalog is a separate host component. Resource's
-current OVA use only supplies `v2ToolNamespace` with name and description;
-`test/opencode-namespace.test.ts` expects `codemode: false` on all V2 tools.
-This is not evidence that OVA 0.5.4 accepts a configurable mode. The exact
-published 0.5.4 sources could not be retrieved during this specification phase.
+The host documentation and pinned V2.4.4 SDK define native Tool transforms,
+namespace registration, strict inputs, explicit Code Mode exposure and output
+schemas. OVA 0.5.6 supplied the original explicit registration contract but
+did not express native output schemas. OVA 0.5.7 exposes the original Context.
+Use that Context with the official `@opencode/plugin` 2.4.4 types (development
+dependency only) in Resource's V2-specific registration module. Use Zod directly
+for the same scalar input constraints and the Code Mode string output schema.
+Keep V1 registration unchanged and retain OVA's Session inspection and lifecycle.
+Do not register tools in the OVA bindings factory: finish shared setup first,
+then register the selected native surface. Dispose native registration before
+shared cleanup, reject stale executors, and attempt rollback on setup failure.
 
-Before implementation, verify the pinned OVA registration and setup contracts,
-including the ability to reject unsupported generations, expose the exact
-unnamespaced `resource` name, select Code Mode and reject unknown fields rather
-than strip them. If OVA cannot do this, specify and implement the required OVA
-change in its own repository and pin the tested release. Do not import native
-OpenCode generation-specific APIs directly into Resource. Verify cancellation,
-permission/result mapping and actual Code Mode invocation syntax with the host;
-mocked registration is not sufficient. In particular, a raw JSON string result
-is not automatically a structured JavaScript object; no new output schema is
-approved by this change.
+V2.4.4 `tool/runtime.ts` sets machine output to undefined without an output
+schema, even when content is supplied. The native Code Mode result contract
+therefore declares a string output and returns the unchanged domain string in
+`output` and `content`. No JSON result conversion is introduced. V2 Direct
+Mode retains content-only results. The actual Code Mode variable behavior
+requires real-host verification beyond mock registration.
 
-OVA 0.5.6 forwards V1 server options and V2 `ctx.options` and provides
-`customToolExposure` and opt-in `strictArguments`. Use these existing plugin
-options for `codemode`; no private configuration file or new precedence rule
-is introduced. The native V2 configuration uses a plugin object with `package`
-and `options`. OVA validates the input it receives; the V1 outer schema and
-native error diagnostics remain host-controlled.
-
-Open host limitation: OVA does not expose a capability that establishes
-exclusive model visibility when the host disables Code Mode. Its native
-`codemode: true` request may then be exposed directly by the host. Resource
-registers only one selected surface, but cannot currently enforce the
-approved fail-closed visibility requirement. Do not mark that acceptance
-criterion complete or silently relax the normative spec. Resolve the host
-capability or obtain approval for an explicit contract amendment.
+Open host limitation: native `codemode: true` may still expose tools directly
+if the host disables Code Mode. Native registration does not establish exclusive
+visibility in that case. Do not mark this acceptance criterion complete or
+relax the normative spec without approval. Use the standard plugin options;
+no private config or precedence change is introduced. V1 outer schema filtering
+and native validation diagnostics remain host-controlled.
 
 ## Acceptance and measurement
 

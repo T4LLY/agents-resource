@@ -21,9 +21,9 @@ below replace it. Historical checks do not count as verification of the new mode
 
 - [x] Extend OVA, verify it independently and pin release 0.5.6 in the manifest (refresh registry lock on installation).
 - [x] Implement host-independent registry, flat dispatcher, progressive Help, shared scalar/conditional validation and mode selection.
-- [ ] Complete remaining input-only validation at the host boundary (including input syntax), and prove unknown fields survive or are rejected by the pinned OVA schemas.
+- [ ] Complete remaining input-only validation at the host boundary (including input syntax), and prove unknown fields survive or are rejected by the V1 OVA and V2 native schemas.
 - [x] Wire one selected registration surface per setup into the production entrypoint and preserve existing authorization/lifecycle handling.
-- [ ] Resolve host-side fail-closed visibility when Code Mode is disabled; the OVA registration flag alone cannot enforce this.
+- [ ] Resolve host-side fail-closed visibility when Code Mode is disabled; the native registration flag alone cannot enforce this.
 - [x] Update registration, package and operation regression tests and document the configuration and permission migration.
 
 ## Phase 3: Integration and measurement
@@ -36,3 +36,10 @@ below replace it. Historical checks do not count as verification of the new mode
 - [ ] Run typecheck, Bun tests, strict OpenSpec validation and package probes.
 - [ ] Verify actual supported V1 and V2 host registration, schema materialization, discovery, execution, invalid input, cancellation and disposal in the applicable modes.
 - [ ] Measure model-facing schema/catalog and total interaction token counts under comparable conditions, including Help and search overhead.
+
+## Native V2 Tool registration migration
+
+- [x] Pin OVA 0.5.7 and official V2 SDK types; use native Tool registration and retain V1, Session inspection and setup/lifecycle.
+- [x] Declare explicit string outputs for Code Mode; add exact output, rollback and stale executor tests.
+- [ ] Refresh registry lock, execute full CI and validate the official SDK types.
+- [ ] Verify actual V2 Code Mode variable values for empty text, JSON strings and chained calls.

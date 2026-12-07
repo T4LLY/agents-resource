@@ -44,7 +44,7 @@ interface V2Tool {
   execute(
     args: Readonly<Record<string, unknown>>,
     context: { readonly sessionID: string; readonly messageID: string; readonly agent: string },
-  ): Promise<{ readonly content?: string }>
+  ): Promise<{ readonly content?: string; readonly output?: string }>
 }
 
 test("Resource V1 defaults to one flat direct tool", async () => {
@@ -109,15 +109,23 @@ test("Resource V2 explicit Code Mode registers and executes twelve namespaced to
       expect(namespaceCalls).toBe(1)
       expect([...tools.keys()].sort()).toEqual(names.map((name) => `resource_${name}`).sort())
       const context = { sessionID: "A", messageID: "message-A", agent: "worker" }
-      expect((await tools.get("resource_help")!.execute({ topic: "scope" }, context)).content).toContain("TOPIC: scope")
+      const help = await tools.get("resource_help")!.execute({ topic: "scope" }, context)
+      expect(help.content).toContain("TOPIC: scope")
+      expect(help.output).toBe(help.content)
       const stored = await tools.get("resource_store")!.execute(
         { scope: "self", content: "# Resource\nContents\n" }, context,
       )
-      const resource = JSON.parse(stored.content ?? "null") as { readonly id: string; readonly version: number }
+      expect(stored.output).toBe(stored.content)
+      const resource = JSON.parse(stored.output ?? "null") as { readonly id: string; readonly version: number }
       expect(resource.version).toBe(1)
       expect(resource.id).toMatch(/^agent-resource:/u)
       const result = await tools.get("resource_get")!.execute({ id: resource.id }, context)
       expect(result.content).toBe("# Resource\nContents\n")
+      expect(result.output).toBe(result.content)
+      for (const name of ["lines", "slice"]) {
+        const empty = await tools.get(`resource_${name}`)!.execute({ id: resource.id, offset: 99999, limit: 1 }, context)
+        expect(empty).toEqual({ output: "", content: "" })
+      }
     } finally {
       await cleanup?.()
     }
@@ -152,10 +160,6 @@ test("Resource V2 fails closed if native namespaces are absent", async () => {
     setupError = error
   }
   expect(setupError).toBeInstanceOf(Error)
-  expect((setupError as Error).message).toBe("OpenCode v2 adapter setup failed")
-  expect((setupError as Error).cause).toMatchObject({
-    name: "InvalidHostContextError",
-    message: "OpenCode v2 ToolEditor.namespace is unavailable",
-  })
+  expect((setupError as Error).message).toBe("OpenCode v2 ToolEditor.namespace is unavailable")
   expect(namesWithoutNamespace).toEqual([])
 })

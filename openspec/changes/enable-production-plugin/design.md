@@ -1,5 +1,5 @@
 ## Context
-The existing factory already handles both OpenCode generations via OVA. The production composition must not bypass that boundary or open workspace state during package import.
+The factory handles both OpenCode generations. V1 uses existing OVA Tool registration; V2 uses the official SDK Tool registration through OVA 0.5.7 Native Context, retaining OVA Session inspection and setup/lifecycle. The production composition must not open workspace state during package import.
 
 ## Decisions
 - Use a dedicated default-only plugin module for both root and server package exports, leaving `src/index.ts` as the factory composition boundary.

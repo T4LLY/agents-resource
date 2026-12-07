@@ -34,9 +34,16 @@ try {
       for (const tool of registered) {
         assert.deepEqual(tool.options, codemode ? { namespace: "resource", codemode: true } : { codemode: false })
         assert.equal(tool.input.safeParse({ unexpected: true }).success, false)
+        if (codemode) {
+          assert.equal(tool.output.parse(""), "")
+          assert.equal(tool.output.safeParse(null).success, false)
+        } else assert.equal(tool.output, undefined)
       }
       const help = codemode ? registered.find((tool) => tool.name === "help") : registered[0]
-      assert.match((await help.execute({}, { sessionID: "A" })).content, /RESOURCE ACTIONS/u)
+      const result = await help.execute({}, { sessionID: "A" })
+      assert.match(result.content, /RESOURCE ACTIONS/u)
+      if (codemode) assert.equal(result.output, result.content)
+      else assert.equal(result.output, undefined)
       const args = codemode ? { topic: "scope" } : { action: "help", topic: "scope" }
       assert.match((await help.execute(args, { sessionID: "A" })).content, /TOPIC: scope/u)
       if (codemode) assert.equal(help.input.safeParse({ action: "help" }).success, false)
