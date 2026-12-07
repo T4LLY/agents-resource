@@ -19,7 +19,7 @@ after upgrading OVA to 0.5.7 and installing the native SDK development types; su
 }
 ```
 
-For a published npm package, use `agents-resource@0.1.24` only after that version
+For a published npm package, use `agents-resource@0.1.25` only after that version
 has actually been published. A locally active plugin is not evidence of an
 npm publication. Local source changes can require a host reload; do not restart
 a shared service with active sessions solely for this check.
@@ -55,11 +55,36 @@ permission rules targeting the eleven legacy names do not cover the new
 Direct Mode `resource` target; review those rules before enabling the plugin.
 Internal Session authorization is unchanged.
 
-Known host limitation: native registration passes the Code Mode request, but cannot
-prevent OpenCode 2.4.4 from exposing those methods directly if the host disables
-Code Mode. Do not treat this as verified exclusive visibility or use Code Mode
-where the host does not enable it. Host-level fail-closed enforcement is an
-outstanding acceptance gate. V1 controls only inputs received from the host;
+### Registration and host exposure
+
+`codemode` selects the registration surface at plugin setup, not the host's
+model-visible tool list. OpenCode V2.4.4 can expose the same namespaced methods
+as direct tools when the caller's effective `execute` permission disables Code
+Mode. The plugin does not switch modes, change permissions or register aliases.
+The following expectations assume the Resource tools themselves are permitted:
+
+| Plugin `codemode` | Host `execute` | Expected exposure |
+| --- | --- | --- |
+| false or omitted | allow | One flat `resource` Tool |
+| false or omitted | deny | One flat `resource` Tool |
+| true | allow | Twelve methods in the native `resource` catalog |
+| true | deny | The same twelve methods as host-native direct tools |
+
+For native direct exposure, use the actual tool names advertised by OpenCode,
+with the method-specific arguments (no `action` field). Help is available as
+the individually exposed Help method. Disabling `execute` does not by itself
+revoke access to those methods; review the host's individual tool permissions
+for each agent. Resource Session/edge authorization remains unchanged.
+
+For a disposable test configuration only, merge the following rule after any
+conflicting rules and check the caller's agent-specific effective permissions:
+
+```json
+{"action":"execute","resource":"*","effect":"deny"}
+```
+
+Use `allow` instead of `deny` for the enabled case. Restore the original
+configuration after testing. V1 controls only inputs received from the host;
 provider/outer host schema filtering and native validation diagnostics also
 require real-host verification.
 
@@ -134,14 +159,23 @@ evidence of actual host transport correctness.
 
 ## Remaining live acceptance
 
-Run a fresh test session in a disposable workspace on the actual V2 host;
-confirm a single directly visible `resource` and its flat schema, then reload
-with Code Mode enabled and confirm twelve methods (eleven domain methods and Help) in the native catalog and no
-direct Resource Tool. Invoke `resource.help` before any Resource access with an empty
+Run fresh test sessions in a disposable workspace on the actual V2 host for
+all four combinations in the matrix above. Reload when changing plugin options.
+Record the real model-visible names and callable operations, not just a plugin
+activation or mocked registration result. Verify the single flat registration
+and the twelve-method registration never coexist for one setup; do not mistake
+host-native direct exposure for a plugin-managed fallback. Invoke the advertised
+Help method in both namespaced exposure paths before any Resource access with an empty
 argument object and with common/action topics; confirm no workspace/model I/O. Confirm rejected unknown fields at the host boundary. Run store with a short Markdown body, get the returned ID,
 query and like it, then exercise apply/diff and an invalid input. Confirm
 that the pinned Potion model is loaded on first model-dependent use and
-that closing the host releases the database. Repeat the corresponding
+that closing the host releases the database. For each exposure path, check
+private and parent/child shared spaces with actual caller Sessions: both edge
+endpoints can read and update shared Resources; siblings and unrelated callers
+cannot read, search, diff or apply to inaccessible Resources even with known
+IDs and versions. Verify denied updates leave content and version unchanged.
+Check independently denied host tool permissions with `execute` disabled.
+Record PASS/FAIL/SKIP and raw observations; do not mark unexecuted cases PASS. Repeat the corresponding
 flat Direct Mode operations on an explicitly selected V1 host if claiming V1
 support. These checks, including independent numerical parity of the real
 Potion model, are not implied by the two probes above.
@@ -152,3 +186,5 @@ Potion model, are not implied by the two probes above.
 - https://opencode.ai/docs/build/plugins/
 - https://opencode.ai/docs/openapi.json (`plugin.list`, `Plugin.Info`, `Plugin.State`)
 - https://github.com/anomalyco/opencode/blob/v2.4.4/packages/cli/src/commands/handlers/plugin/list.ts
+- https://github.com/anomalyco/opencode/blob/v2.4.4/services/site/src/docs/content/tools.mdx
+- https://github.com/anomalyco/opencode/blob/v2.4.4/services/site/src/docs/content/permissions.mdx

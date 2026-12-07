@@ -12,9 +12,11 @@ same eleven domain operations and their existing semantics.
 - Direct Mode is the default on V1 and V2: one `resource` Tool, flat scalar
   arguments, explicit action dispatch, and progressive Help.
 - Code Mode is opt-in on V2: the eleven existing domain operations and `help` in the native
-  `resource` namespace with `codemode: true`, using the host catalog.
-- A boolean `codemode` setting selects the exclusive mode at plugin setup.
-  V1 rejects `true`; no silent fallback or compatibility aliases.
+  `resource` namespace with `codemode: true`, using the host catalog or host-native
+  direct exposure when Code Mode is disabled for the caller.
+- A boolean `codemode` setting selects the exclusive registration surface at
+  plugin setup. V1 rejects `true`; no plugin-managed fallback, permission changes
+  or compatibility aliases. Model-visible exposure is owned by OpenCode.
 - Reuse one action registry and the existing handlers; preserve authorization,
   storage, results, search, versioning and lifecycle behavior.
 - Host permission configuration changes with the public Tool names. Direct
@@ -25,8 +27,9 @@ same eleven domain operations and their existing semantics.
 The original adapter dependency was `@t4lly/opencode-version-adapter@0.5.4`.
 Phase 2B uses the explicit exposure and strict input API in OVA 0.5.6.
 The manifest pins that release; refresh the lockfile from the actual registry.
-The registration implementation is in place, but actual model-visible
-exclusivity and host validation remain acceptance gates (see design.md).
+The registration implementation is in place. Real-host validation of the
+registration/exposure matrix and authorization remains an acceptance gate
+(see design.md).
 
 Native integration migration: OVA 0.5.7 Native Context permits V2 registration
 with the official SDK, preserving the existing strings via an explicit Code Mode

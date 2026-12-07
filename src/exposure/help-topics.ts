@@ -66,7 +66,7 @@ export const COMMON_HELP = {
     summary: "Invalid arguments, empty results, limits and pagination.",
     lines: [
       "Provide only arguments accepted by the selected action. Unknown fields, missing required arguments, invalid types and incompatible combinations are rejected.",
-      "Direct Mode exposes one resource Tool with an action argument; Code Mode exposes individual methods in the host resource namespace.",
+      "Direct Mode exposes one resource Tool with an action argument; Code Mode registration provides individual methods in the host resource namespace. The host may expose those methods directly when Code Mode is disabled. Host permissions and Resource authorization still apply.",
       "Direct Mode input validation reports INVALID_ARGUMENT with a Help hint. Host-level validation, authorization and execution errors can use other formats; Code Mode does not promise the Direct Mode error wrapper.",
       "An empty search result ([]) is not an error. search returns at most 10 matches and has no pagination. like returns up to 10 ranked Resources per page; use offset 0, 10, 20, etc. query has no public pagination or fixed result-count limit.",
       "lines and slice return up to limit units of available source; advance offset by limit for another range of the same version. An empty string can indicate the end of the source.",

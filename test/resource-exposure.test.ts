@@ -93,6 +93,7 @@ test("Code Help uses the same registry and common concepts with method-specific 
   const general = await help.execute({}, context)
   expect(general).toContain('resource.help({"topic":"get"})')
   expect(general).toContain("substitute IDs and versions")
+  expect(general).toContain("host-advertised tool name with the same argument object (no action field)")
   expect(help.prepare!({})).toEqual({ kind: "result", text: general })
   for (const action of RESOURCE_ACTIONS) {
     const entry = registry[action]
@@ -119,7 +120,10 @@ test("Code Help uses the same registry and common concepts with method-specific 
   const json = await help.execute({ topic: "json_path" }, context)
   expect(json).toContain('resource.search({"id":')
   expect(json).toContain('resource.get({"id":')
-  expect(await help.execute({ topic: "errors" }, context)).toContain("Direct Mode exposes one resource Tool")
+  const errors = await help.execute({ topic: "errors" }, context)
+  expect(errors).toContain("Direct Mode exposes one resource Tool")
+  expect(errors).toContain("host may expose those methods directly when Code Mode is disabled")
+  expect(errors).toContain("Host permissions and Resource authorization still apply")
   for (const args of [{ topic: "unknown" }, { topic: "constructor" }, { topic: "__proto__" }, { topic: null }, { topic: undefined }, { topic: 1 }, { action: "help" }, { topic: "scope", id: "x" }]) {
     expect(() => help.prepare!(args)).toThrow("See resource.help({})")
     expect(() => help.execute(args, context)).toThrow("See resource.help({})")

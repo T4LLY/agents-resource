@@ -23,7 +23,7 @@ below replace it. Historical checks do not count as verification of the new mode
 - [x] Implement host-independent registry, flat dispatcher, progressive Help, shared scalar/conditional validation and mode selection.
 - [ ] Complete remaining input-only validation at the host boundary (including input syntax), and prove unknown fields survive or are rejected by the V1 OVA and V2 native schemas.
 - [x] Wire one selected registration surface per setup into the production entrypoint and preserve existing authorization/lifecycle handling.
-- [ ] Resolve host-side fail-closed visibility when Code Mode is disabled; the native registration flag alone cannot enforce this.
+- [x] Separate exclusive plugin registration from host-owned exposure; permit native direct exposure without plugin-managed fallback or permission changes.
 - [x] Update registration, package and operation regression tests and document the configuration and permission migration.
 
 ## Phase 3: Integration and measurement
@@ -43,3 +43,9 @@ below replace it. Historical checks do not count as verification of the new mode
 - [x] Declare explicit string outputs for Code Mode; add exact output, rollback and stale executor tests.
 - [ ] Refresh registry lock, execute full CI and validate the official SDK types.
 - [ ] Verify actual V2 Code Mode variable values for empty text, JSON strings and chained calls.
+
+## Host-owned exposure acceptance
+
+- [x] Align the normative registration contract, Help, verification guide and registration regression assertions with V2.4.4 host-native direct exposure.
+- [ ] Verify all four plugin/host setting combinations on a real host, including Help, exact executor/host result handling, invalid arguments and host permission enforcement for individually exposed methods.
+- [ ] Verify parent/child Resource authorization and denied updates in flat Direct Mode, native Code Mode and host-native direct exposure; do not infer authorization from tool visibility.

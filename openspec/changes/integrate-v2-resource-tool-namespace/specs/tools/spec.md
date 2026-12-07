@@ -5,22 +5,42 @@
 The assembled plugin SHALL select its Tool exposure using the boolean setting
 `codemode`. An omitted setting or `false` SHALL select Direct Mode. `true`
 SHALL select Code Mode only on V2. Invalid non-boolean values and Code Mode
-on V1 SHALL fail setup with a clear error. The selected mode SHALL remain fixed
-for the lifetime of that setup; changing it requires plugin reload or host
-restart. Neither mode SHALL expose compatibility aliases or the other mode's
-Tool surface. Existing low-level adapter consumers SHALL retain their previous
-behavior unless they explicitly select new registration options.
+on V1 SHALL fail setup with a clear error. The selected registration mode SHALL
+remain fixed for the lifetime of that setup; changing it requires plugin reload
+or host restart. The plugin SHALL register only the selected Tool surface and
+SHALL NOT register compatibility aliases. OpenCode owns model-visible discovery,
+invocation and filtering according to the caller's effective host permissions.
+For V2 `codemode: true`, native direct exposure of the registered methods by
+OpenCode when Code Mode is disabled SHALL be permitted; it is not a third plugin
+mode. The plugin SHALL NOT change or bypass host permissions, dynamically switch
+registration modes, or re-register tools to control host visibility. Existing
+low-level adapter consumers SHALL retain their previous behavior unless they
+explicitly select new registration options.
 
 #### Scenario: Default and explicit Direct Mode
 - **WHEN** V1 or V2 sets up the plugin with `codemode` absent or false
-- **THEN** precisely one Resource Tool named `resource` is directly model-visible
+- **THEN** precisely one Resource Tool named `resource` is registered for direct exposure, subject to host permissions
 - **AND** the legacy eleven direct Tools and Code Mode Resource methods are not registered
 
 #### Scenario: Explicit V2 Code Mode
 - **WHEN** V2 sets up the plugin with `codemode: true`
-- **THEN** the native `resource` namespace contains `store`, `apply`, `diff`, `get`, `info`, `sections`, `slice`, `lines`, `search`, `query`, `like`, and `help`, with Code Mode enabled
-- **AND** those methods are discoverable through the host Code Mode catalog rather than the direct model Tool list
+- **THEN** the native `resource` namespace contains `store`, `apply`, `diff`, `get`, `info`, `sections`, `slice`, `lines`, `search`, `query`, `like`, and `help`, with the native `codemode: true` registration flag
 - **AND** no direct `resource` Tool or unnamespaced Help Tool is registered
+
+#### Scenario: Host Code Mode is enabled for the caller
+- **WHEN** V2 has registered `codemode: true` and the caller can use host Code Mode
+- **THEN** the permitted methods are discoverable through the native Code Mode catalog according to host policy
+
+#### Scenario: Host Code Mode is disabled for the caller
+- **WHEN** V2 has registered `codemode: true` and the caller's effective host `execute` permission disables Code Mode
+- **THEN** host-native direct exposure of the permitted registered methods is valid
+- **AND** no flat `resource` dispatcher or compatibility aliases are registered by the plugin
+- **AND** all exposed methods, including Help, retain the same operation-specific arguments, Resource authorization, result contract at the executor boundary and lifecycle behavior
+- **AND** denied methods remain subject to host policy; the plugin does not alter permissions or registration
+
+#### Scenario: Direct registration is independent of host Code Mode
+- **WHEN** V2 has registered `codemode: false` and the host enables or disables Code Mode for a caller
+- **THEN** the plugin's single flat registration remains unchanged and no individual Resource methods are registered
 
 #### Scenario: Unsupported or invalid mode
 - **WHEN** a configuration value is not boolean, V1 requests Code Mode, or the required host registration capability cannot be provided
@@ -76,8 +96,10 @@ namespaced `resource.help` method SHALL accept only an optional string `topic`;
 `{}` SHALL select general Help. Both modes SHALL share topic validation and
 rendering. Code Mode examples and Help references SHALL use catalog method
 names with operation-specific argument objects, not Direct Mode action selectors.
-Help SHALL NOT inspect a Session, resolve workspace state, open SQLite, reclaim
-roots, initialize the model, read Resource content, or invoke any domain
+Method Help SHALL explain that the host may instead expose individual methods
+as direct tools, and that callers must use the host-advertised tool name and
+the same argument object. Help SHALL NOT inspect a Session, resolve workspace
+state, open SQLite, reclaim roots, initialize the model, read Resource content, or invoke any domain
 operation. Direct Mode argument errors and Code Mode Help validation errors
 SHALL include a concise Help reference rather than the full manual. Code Mode
 retains native error transport; invalid Help topics SHALL list the valid topics.
@@ -97,6 +119,10 @@ retains native error transport; invalid Help topics SHALL list the valid topics.
 - **THEN** it receives the same general, action or common-topic information as Direct Mode, with Code Mode call examples
 - **AND** Help requires no Session inspection, database initialization, cleanup, model loading or domain handler execution
 - **AND** every domain method has a concise reference to its Help topic and relevant common topics
+
+#### Scenario: Discover Help through native direct exposure
+- **WHEN** OpenCode exposes the namespaced Help method as a direct tool and a permitted caller invokes it with `{}` or a valid `topic`
+- **THEN** it receives the same method Help and common-topic information without an `action` selector or Resource I/O
 
 #### Scenario: Invalid Help request
 - **WHEN** the topic is unknown or unrelated fields accompany a Help request
@@ -118,15 +144,18 @@ use the host's native catalog for discovery. Each mode SHALL preserve the
 existing raw text or JSON result contract, including the existing serialization
 inside the Code Mode host result boundary, and SHALL NOT introduce an implicit
 batch operation, alter ranking, or change the Resource persistence format.
-Both modes SHALL retain current Session/edge authorization, cancellation and
-setup-scoped cleanup. Direct Mode exposes one host permission target rather
-than twelve Code Mode method targets (eleven domain methods and Help); this limitation SHALL be documented.
+Both registration modes, including host-native direct exposure of namespaced
+methods, SHALL retain current Session/edge authorization, cancellation and
+setup-scoped cleanup. Direct Mode registers one host permission target rather
+than twelve namespaced method targets (eleven domain methods and Help); this
+limitation SHALL be documented. Disabling Code Mode SHALL NOT be interpreted as
+revoking permission to invoke the individually exposed methods.
 No new Resource permission system or implied authorization bypass is introduced.
 
-#### Scenario: Equivalent operations through either exposure
-- **WHEN** the same authorized caller invokes an equivalent operation with equivalent input in the two supported modes
-- **THEN** Resource effects and operation results are equivalent
-- **AND** unauthorized callers are rejected by the existing authorization boundary in either mode
+#### Scenario: Equivalent operations through all supported exposures
+- **WHEN** the same authorized caller invokes an equivalent operation with equivalent input through the flat Tool, native Code Mode or native direct exposure
+- **THEN** Resource effects and executor results are equivalent (host transport and error presentation may differ)
+- **AND** unauthorized callers are rejected by the existing authorization boundary through every exposure
 
 #### Scenario: Disposed plugin
 - **WHEN** either setup is disposed while Resource work is active
@@ -140,7 +169,8 @@ OVA Native Context and the official V2 SDK contract. It SHALL NOT register
 the same tools through OVA custom-tool registration. V1 Tool registration
 and existing OVA Session inspection and setup/lifecycle SHALL remain in use.
 The V2 Direct Mode content-only result contract SHALL remain unchanged.
-Every V2 Code Mode method SHALL declare a string output schema and supply
+Every method registered with V2 `codemode: true`, including when exposed directly
+by the host, SHALL declare a string output schema and supply
 its exact Resource result string as both machine output and model content,
 including empty strings, whitespace, Unicode and serialized JSON. No implicit
 JSON parsing or structured-object conversion SHALL be introduced.

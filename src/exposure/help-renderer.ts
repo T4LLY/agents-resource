@@ -32,7 +32,7 @@ function formatCommonLine(mode: HelpMode, line: CommonHelpLine): string {
 }
 
 const EXAMPLE_NOTE = "Examples use illustrative Resource and Session IDs; substitute IDs and versions from your own accessible Resources."
-const CODE_NOTE = "Method names in examples are catalog names; use the host's Code Mode invocation syntax."
+const CODE_NOTE = "Method names in examples are catalog names. If the host exposes them as direct tools instead, use the host-advertised tool name with the same argument object (no action field). Otherwise use the host's Code Mode invocation syntax."
 
 function describeField(field: ResourceToolArgument): string {
   const details: string[] = []

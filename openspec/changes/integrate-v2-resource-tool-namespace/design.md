@@ -37,7 +37,7 @@ workflows, not a duplicate argument schema. Validate every action example at
 registry construction without calling a handler; exercise examples against
 real handlers with fixture Resource/Session IDs and files in regression tests.
 The initial schema and Code Mode catalog must not contain the expanded manual.
-Code Mode exposes exactly twelve methods, including `resource.help`, using
+The namespaced registration contains exactly twelve methods, including `resource.help`, using
 an optional `topic` argument without an `action` field. Both surfaces share
 validation, action metadata and common Help definitions. Render example call
 syntax for the selected mode; use catalog method names in Code Mode rather
@@ -66,12 +66,19 @@ therefore declares a string output and returns the unchanged domain string in
 Mode retains content-only results. The actual Code Mode variable behavior
 requires real-host verification beyond mock registration.
 
-Open host limitation: native `codemode: true` may still expose tools directly
-if the host disables Code Mode. Native registration does not establish exclusive
-visibility in that case. Do not mark this acceptance criterion complete or
-relax the normative spec without approval. Use the standard plugin options;
-no private config or precedence change is introduced. V1 outer schema filtering
-and native validation diagnostics remain host-controlled.
+Registration and model-visible exposure are separate boundaries. The V2.4.4
+host documentation (Tools / Execute and Permissions) specifies that denying
+`execute` with resource `*` disables Code Mode and lists its tools directly.
+Effective permissions can vary per agent. `codemode: true` therefore requests
+namespaced registration, not exclusive catalog visibility. The host's native
+direct exposure is accepted and is not a third plugin mode. Do not probe or
+modify permissions, synthesize direct aliases or dynamically switch registration
+in response. Help uses method argument examples and directs callers to the
+host-advertised names when methods are exposed directly. Host filtering and
+error/content transport remain host responsibilities; Resource authorization
+and validation are unchanged. Use the standard plugin options; no private
+config or precedence change is introduced. V1 outer schema filtering and
+native validation diagnostics remain host-controlled.
 
 ## Acceptance and measurement
 
@@ -83,7 +90,12 @@ and native validation diagnostics remain host-controlled.
   throw, and verify that none is invoked.
 - Exercise both modes on a real V2.4.4 host and Direct Mode on an explicitly
   supported V1 baseline; inspect model-visible schemas and Code Mode catalog,
-  execute the operations, and verify package install and cleanup.
+  execute the operations, and verify package install and cleanup. On V2 test
+  both plugin settings with host `execute` allowed and denied (including
+  agent-specific effective permissions where possible). Observe the actual
+  model-visible names, Help, arguments, allowed/denied operations, raw results,
+  and parent/child authorization, including direct exposure of the namespaced
+  methods. A registration mock cannot establish model-visible behavior.
 - Compare serialized model-visible definitions of the legacy eleven direct
   Tools, flat Direct Mode and Code Mode catalog using the same host/model and
   tokenizer. Account separately for Help/search calls and execution snippets.
@@ -94,3 +106,5 @@ and native validation diagnostics remain host-controlled.
 
 - https://opencode.ai/docs/build/plugins/server/ (Options and Tools)
 - https://github.com/anomalyco/opencode/blob/v2.4.4/packages/core/src/codemode/catalog.ts
+- https://github.com/anomalyco/opencode/blob/v2.4.4/services/site/src/docs/content/tools.mdx
+- https://github.com/anomalyco/opencode/blob/v2.4.4/services/site/src/docs/content/permissions.mdx

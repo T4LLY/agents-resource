@@ -93,7 +93,9 @@ test("Resource V2 explicit Code Mode registers and executes twelve namespaced to
             },
             add(tool) {
               expect(tool.options).toEqual({ namespace: "resource", codemode: true })
-              tools.set(`${namespace}_${tool.name}`, tool)
+              const registeredName = `${namespace}_${tool.name}`
+              expect(tools.has(registeredName)).toBe(false)
+              tools.set(registeredName, tool)
             },
           })
           return {
@@ -122,6 +124,9 @@ test("Resource V2 explicit Code Mode registers and executes twelve namespaced to
       const result = await tools.get("resource_get")!.execute({ id: resource.id }, context)
       expect(result.content).toBe("# Resource\nContents\n")
       expect(result.output).toBe(result.content)
+      // The same registered executor serves any host exposure of the method.
+      // This checks the plugin boundary, not actual host permission filtering.
+      await expect(tools.get("resource_get")!.execute({ id: resource.id }, { ...context, sessionID: "B" })).rejects.toThrow("not accessible")
       for (const name of ["lines", "slice"]) {
         const empty = await tools.get(`resource_${name}`)!.execute({ id: resource.id, offset: 99999, limit: 1 }, context)
         expect(empty).toEqual({ output: "", content: "" })
