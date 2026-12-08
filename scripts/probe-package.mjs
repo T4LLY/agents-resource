@@ -29,6 +29,13 @@ try {
   assert.equal(pack.name, manifest.name)
   assert.equal(pack.version, manifest.version)
   const files = new Set(pack.files.map(({ path }) => path))
+  assert.equal(manifest.license, "MIT")
+  assert.ok(manifest.description?.trim(), "Missing package description")
+  assert.equal(manifest.repository?.type, "git")
+  assert.ok(manifest.repository?.url, "Missing package repository URL")
+  for (const path of ["README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "docs/production-plugin-verification.md"]) {
+    assert.ok(files.has(path), `Missing packed public documentation: ${path}`)
+  }
   assert.equal(manifest.main, manifest.exports["."])
   assert.equal(manifest.exports["."], manifest.exports["./server"])
   for (const target of [manifest.main, ...Object.values(manifest.exports)]) {

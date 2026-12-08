@@ -1,13 +1,20 @@
 {
   "$schema": "https://json.schemastore.org/package.json",
   "name": "agents-resource",
-  "version": "0.1.25",
+  "version": "0.1.26",
+  "description": "Session-scoped searchable Resource storage, sharing and immutable versioning for OpenCode agents.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/T4LLY/agent-resource.git"
+  },
+  "keywords": ["opencode", "agents", "resource", "semantic-search", "code-mode"],
   "main": "./src/plugin.ts",
   "exports": {
     ".": "./src/plugin.ts",
     "./server": "./src/plugin.ts"
   },
-  "files": ["src"],
+  "files": ["src", "docs/production-plugin-verification.md", "THIRD_PARTY_NOTICES.md"],
   "type": "module",
   "packageManager": "bun@1.3.14",
   "scripts": {

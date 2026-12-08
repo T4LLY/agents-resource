@@ -19,7 +19,7 @@ after upgrading OVA to 0.5.7 and installing the native SDK development types; su
 }
 ```
 
-For a published npm package, use `agents-resource@0.1.25` only after that version
+For a published npm package, use `agents-resource@0.1.26` only after that version
 has actually been published. A locally active plugin is not evidence of an
 npm publication. Local source changes can require a host reload; do not restart
 a shared service with active sessions solely for this check.
